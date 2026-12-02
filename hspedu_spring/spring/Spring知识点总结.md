@@ -1,0 +1,702 @@
+# Spring 上 知识点总结
+
+> 主线：**IoC 容器（XML → 注解 → 手写容器）→ 动态代理 → AOP（注解 / XML）→ JdbcTemplate → 声明式事务**
+
+---
+
+## 目录
+
+1. [Spring 核心概念](#1-spring-核心概念)
+2. [IOC 容器基本使用](#2-ioc-容器基本使用)
+3. [XML 配置 Bean 的各种方式](#3-xml-配置-bean-的各种方式)
+4. [Bean 的高级配置：继承、顺序、作用域、生命周期、后置处理器](#4-bean-的高级配置)
+5. [属性文件、自动装配、SpEL](#5-属性文件自动装配spel)
+6. [基于注解配置 Bean](#6-基于注解配置-bean)
+7. [手写 Spring 容器](#7-手写-spring-容器)
+8. [动态代理（AOP 的底层）](#8-动态代理aop-的底层)
+9. [AOP（AspectJ 注解方式）](#9-aopaspectj-注解方式)
+10. [AOP（XML 配置方式）](#10-aopxml-配置方式)
+11. [JdbcTemplate](#11-jdbctemplate)
+12. [声明式事务](#12-声明式事务)
+13. [易错点 & 复习自测](#13-易错点--复习自测)
+
+---
+
+## 1. Spring 核心概念
+
+| 概念 | 含义 |
+|---|---|
+| IOC（控制反转） | 对象的创建、管理由 Spring 容器负责，程序员不再 `new`，而是从容器里 `getBean` |
+| DI（依赖注入） | IOC 的实现方式：容器在创建对象时，把它依赖的对象/属性值“注入”进去 |
+| Bean | 由 Spring 容器管理的 Java 对象 |
+| AOP（面向切面编程） | 把日志、事务、权限等“横切关注点”从业务代码中抽离，统一织入 |
+| 容器底层 | 读取配置（XML / 注解）→ **反射**创建对象 → 放入 `ConcurrentHashMap`（如 `singletonObjects`）|
+
+---
+
+## 2. IOC 容器基本使用
+
+```java
+// 1. 创建容器，并关联配置文件（配置文件放在 src 下，即类路径下）
+ApplicationContext ioc = new ClassPathXmlApplicationContext("beans.xml");
+
+// 2. 按 id 获取：返回 Object，需要强转
+Monster m1 = (Monster) ioc.getBean("monster01");
+
+// 3. 按 id + 类型获取：不用强转
+Monster m2 = ioc.getBean("monster01", Monster.class);
+
+// 4. 按类型获取：要求容器中该类型的 bean 只能有一个，否则报错
+Monster m3 = ioc.getBean(Monster.class);
+
+// 5. 查看容器中所有 bean 的 id
+String[] names = ioc.getBeanDefinitionNames();
+```
+
+- `<bean class="..." id="...">`：`class` 是全类名（底层反射创建），`id` 是容器中的唯一标识。
+- **没写 id** 时，Spring 自动分配 id：`全类名#0`、`全类名#1`……（见 `homework/Homework01.java`）
+- `<property name="xxx">` 底层调用 **setter** 方法（`setXxx`），没有 setter 会报错。
+- 类加载路径查看：`this.getClass().getResource("/").getPath()` → 即 `out/production/spring`。
+
+---
+
+## 3. XML 配置 Bean 的各种方式
+
+### 3.1 setter 注入（`<property>`）
+
+```xml
+<bean class="com.hspedu.spring.bean.Monster" id="monster01">
+    <property name="monsterId" value="100"/>
+    <property name="name" value="牛魔王"/>
+    <property name="skill" value="芭蕉扇"/>
+</bean>
+```
+
+### 3.2 构造器注入（`<constructor-arg>`）
+
+三种指定参数的方式：
+
+```xml
+<!-- index：第几个参数，从 0 开始 -->
+<constructor-arg value="200" index="0"/>
+<!-- name：按参数名 -->
+<constructor-arg value="200" name="monsterId"/>
+<!-- type：按参数类型（一个类不能有类型和顺序完全相同的两个构造器，所以 type 可以唯一确定） -->
+<constructor-arg value="300" type="java.lang.Integer"/>
+```
+
+### 3.3 p 名称空间
+
+```xml
+<bean id="monster06" class="com.hspedu.spring.bean.Monster"
+      p:monsterId="500" p:name="红孩儿" p:skill="吐火"/>
+```
+
+> 需要引入 `xmlns:p` 名称空间（IDEA 中 alt+enter 自动引入）。
+
+### 3.4 引用其他 bean（`ref`）与内部 bean
+
+```xml
+<!-- ref：引用容器中 id=memberDAO 的对象 —— 这就是依赖注入 -->
+<bean class="com.hspedu.spring.dao.MemberDAOImpl" id="memberDAO"/>
+<bean class="com.hspedu.spring.service.MemberServiceImpl" id="memberService">
+    <property name="memberDAO" ref="memberDAO"/>
+</bean>
+
+<!-- 内部 bean：直接在 property 里写 bean -->
+<property name="memberDAO">
+    <bean class="com.hspedu.spring.dao.MemberDAOImpl"/>
+</property>
+```
+
+> Spring 容器是**整体解析**的，`ref` 引用的 bean 写在后面也没问题（但建议按顺序写，方便阅读）。
+
+### 3.5 集合 / 数组 / Properties 注入（`Master.java`）
+
+| 属性类型 | 标签 | 元素写法 |
+|---|---|---|
+| `List` | `<list>` | `<ref bean=""/>`、`<bean>`、`<value>` |
+| `Map` | `<map>` → `<entry>` | `<key><value>k</value></key>` + `<ref bean=""/>` |
+| `Set` | `<set>` | 同 list |
+| 数组 | `<array>` | `<value>` / `<ref>` / `<bean>` 按业务决定 |
+| `Properties` | `<props>` | `<prop key="username">root</prop>`（k、v 都是 String） |
+
+### 3.6 util:list —— 集合复用
+
+```xml
+<util:list id="myBookList">
+    <value>三国演义</value>
+    <value>红楼梦</value>
+</util:list>
+<bean class="com.hspedu.spring.bean.BookStore" id="bookStore">
+    <property name="bookList" ref="myBookList"/>
+</bean>
+```
+
+### 3.7 级联属性赋值
+
+```xml
+<bean class="com.hspedu.spring.bean.Emp" id="emp">
+    <property name="dept" ref="dept"/>
+    <property name="dept.name" value="Java开发部门"/>   <!-- 给 dept 的 name 赋值 -->
+</bean>
+```
+
+### 3.8 通过工厂获取 Bean（三种）
+
+| 方式 | 配置要点 | 特点 |
+|---|---|---|
+| **静态工厂** | `class=静态工厂类` + `factory-method="getMonster"` + `<constructor-arg value="key"/>` | 静态 Map 在 `static{}` 中初始化，**只执行一次** → 不同 bean 拿同一个 key，得到**同一个对象**（`==` 为 true） |
+| **实例工厂** | 先配置工厂 bean，再用 `factory-bean="myInstanceFactory"` + `factory-method` | 普通代码块 `{}` 每创建一个工厂对象执行一次 → 两个不同工厂实例拿到的**不是同一个对象**（`==` 为 false） |
+| **FactoryBean** | `class=实现了 FactoryBean<T> 的类` + `<property name="key" .../>` | 实现 `getObject()`、`getObjectType()`、`isSingleton()`；`getBean` 返回的是 `getObject()` 的结果，而不是 FactoryBean 本身 |
+
+```xml
+<!-- 静态工厂 -->
+<bean id="my_monster01" class="com.hspedu.spring.factory.MyStaticFactory" factory-method="getMonster">
+    <constructor-arg value="monster02"/>
+</bean>
+<!-- 实例工厂 -->
+<bean class="com.hspedu.spring.factory.MyInstanceFactory" id="myInstanceFactory"/>
+<bean id="my_monster02" factory-bean="myInstanceFactory" factory-method="getMonster">
+    <constructor-arg value="monster03"/>
+</bean>
+<!-- FactoryBean -->
+<bean id="my_monster05" class="com.hspedu.spring.factory.MyFactoryBean">
+    <property name="key" value="monster04"/>
+</bean>
+```
+
+> Java 基础回顾：`static {}` 静态代码块随**类加载**执行，只执行一次；普通代码块 `{}` 每次**创建对象**都执行。
+
+---
+
+## 4. Bean 的高级配置
+
+### 4.1 Bean 配置继承（`parent` / `abstract`）
+
+```xml
+<!-- abstract="true"：只用于被继承，本身不能被获取/实例化 -->
+<bean id="monster12" class="...Monster" abstract="true"> ...属性... </bean>
+<!-- parent：属性值从 monster12 继承 -->
+<bean id="monster13" class="...Monster" parent="monster12"/>
+```
+
+### 4.2 Bean 创建顺序（`depends-on`）
+
+- 默认按**配置顺序**创建。
+- `depends-on="department01"`：先创建 `department01`，再创建当前 bean。
+
+### 4.3 作用域（`scope`）与懒加载（`lazy-init`）
+
+| 配置 | 何时创建 | getBean 结果 |
+|---|---|---|
+| `scope="singleton"`（默认） | 容器启动时就创建 | 每次返回**同一个**对象 |
+| `scope="singleton" lazy-init="true"` | 第一次 `getBean` 时才创建 | 同一个对象 |
+| `scope="prototype"` | 每次 `getBean` 时才创建 | 每次都是**新对象** |
+
+### 4.4 Bean 生命周期
+
+```xml
+<bean class="com.hspedu.spring.bean.House" id="house"
+      init-method="init" destroy-method="destroy">
+    <property name="name" value="北京豪宅"/>
+</bean>
+```
+
+执行顺序：
+
+```
+1. 构造器（反射创建对象）
+2. setter（属性注入）
+3. [后置处理器] postProcessBeforeInitialization()
+4. init-method（初始化方法，方法名自定义）
+5. [后置处理器] postProcessAfterInitialization()
+6. 使用 bean
+7. 容器关闭时 → destroy-method（销毁方法，方法名自定义）
+```
+
+关闭容器：`ApplicationContext` 接口没有 `close()`，需要强转：
+
+```java
+((ConfigurableApplicationContext) ioc).close();
+// 编译类型 ApplicationContext，运行类型 ClassPathXmlApplicationContext（实现了 ConfigurableApplicationContext）
+```
+
+### 4.5 后置处理器 `BeanPostProcessor`
+
+```java
+public class MyBeanPostProcessor implements BeanPostProcessor {
+    // init 方法前调用
+    public Object postProcessBeforeInitialization(Object bean, String beanName) {...}
+    // init 方法后调用
+    public Object postProcessAfterInitialization(Object bean, String beanName) {...}
+}
+```
+
+- 在 XML 中配置成一个普通 bean 即可生效。
+- 会作用于**该容器中所有的 bean** → 对多个对象统一处理，这就是**切面编程**思想的雏形。
+- 示例：`if (bean instanceof House)` 统一把名字改成“上海豪宅~”。
+
+---
+
+## 5. 属性文件、自动装配、SpEL
+
+### 5.1 通过属性文件给 bean 赋值
+
+```xml
+<context:property-placeholder location="classpath:my.properties"/>
+<bean class="...Monster" id="monster1000">
+    <property name="monsterId" value="${monsterId}"/>
+    <property name="name" value="${name}"/>
+</bean>
+```
+
+- `location` 要带 `classpath:`。
+- 属性文件中有**中文**要转成 Unicode（如 `name=乌龟精`）。
+
+### 5.2 XML 自动装配（`autowire`）
+
+| 方式 | 规则 | 注意 |
+|---|---|---|
+| `autowire="byType"` | 按属性的**类型**在容器中找 bean | 容器中该类型只能有**一个** bean |
+| `autowire="byName"` | 按 **setXxx 方法的 xxx** 作为 id 去找 bean | 找不到就装配失败（属性为 null） |
+
+### 5.3 SpEL 表达式 `#{}`
+
+| 用法 | 示例 |
+|---|---|
+| 字面量 | `#{'韩顺平教育'}` |
+| 引用其他 bean | `#{monster01}` |
+| 引用 bean 的属性 | `#{monster01.name}` |
+| 调用普通方法 | `#{spELBean.cry('喵喵的..')}` |
+| 调用静态方法 | `#{T(com.hspedu.spring.bean.SpELBean).read('天龙八部')}` |
+| 运算 | `#{89*1.2}` |
+
+> 区分：`${}` 读属性文件，`#{}` 是 SpEL 表达式。
+
+---
+
+## 6. 基于注解配置 Bean
+
+### 6.1 四个组件注解
+
+| 注解 | 用途 |
+|---|---|
+| `@Component` | 通用组件 |
+| `@Controller` | 控制器（Web 层，如 Servlet / Action） |
+| `@Service` | 业务层 |
+| `@Repository` | 持久层（DAO） |
+
+> 四个注解在 Spring 眼里功能一样，区分只是为了可读性。
+> **默认 id = 类名首字母小写**（如 `UserDao` → `userDao`）；可用 `@Repository(value = "hspUserDao")` 指定 id。
+
+### 6.2 组件扫描
+
+```xml
+<!-- 扫描包及其子包中带以上注解的类，并创建对象放入容器 -->
+<context:component-scan base-package="com.hspedu.spring.component"/>
+
+<!-- resource-pattern：只扫描 User 开头的类 -->
+<context:component-scan base-package="..." resource-pattern="User*.class"/>
+
+<!-- 排除某种注解 -->
+<context:component-scan base-package="...">
+    <context:exclude-filter type="annotation" expression="org.springframework.stereotype.Service"/>
+</context:component-scan>
+
+<!-- 只扫描指定注解：必须先关闭默认过滤 use-default-filters="false" -->
+<context:component-scan base-package="..." use-default-filters="false">
+    <context:include-filter type="annotation" expression="org.springframework.stereotype.Service"/>
+</context:component-scan>
+```
+
+### 6.3 自动装配注解：`@Autowired` vs `@Resource`
+
+| | `@Autowired`（Spring 提供） | `@Resource`（JDK 提供） |
+|---|---|---|
+| 默认策略 | 先 **byType**；同类型有多个时，再用**属性名**作为 id 查找，找不到抛异常 | 先 **byName**（属性名），匹配不上再 **byType**，都不成功报错 |
+| 指定 id | `@Autowired` + `@Qualifier(value = "userService02")`，两个都要写 | `@Resource(name = "userService")` |
+| 指定类型 | — | `@Resource(type = UserService.class)`，要求该类型只有一个 bean |
+
+### 6.4 泛型依赖注入
+
+```java
+public class BaseService<T> {
+    @Autowired
+    private BaseDao<T> baseDao;      // 根据泛型 T 注入对应的 Dao
+}
+@Service public class PhoneService extends BaseService<Phone> {}
+@Repository public class PhoneDao extends BaseDao<Phone> {}
+```
+
+`PhoneService` 继承 `BaseService<Phone>`，Spring 会自动给它注入 `BaseDao<Phone>` 的实现 `PhoneDao`（子类本身不需要写属性）。
+
+---
+
+## 7. 手写 Spring 容器
+
+### 7.1 XML 版（`HspApplicationContext`）
+
+```
+1. 得到类加载路径：this.getClass().getResource("/").getPath()
+2. dom4j 的 SAXReader 读取 beans.xml → Document → rootElement
+3. 获取 <bean> 元素的 id、class、<property> 的值
+4. Class.forName(全类名).newInstance() 反射创建对象
+5. 调用 setter 赋值
+6. 放入 ConcurrentHashMap<String, Object> singletonObjects
+7. getBean(id) 从 Map 中取
+```
+
+### 7.2 注解版（`HspSpringApplicationContext`）
+
+```
+1. 自定义注解 @ComponentScan（@Target(TYPE)、@Retention(RUNTIME)、String value() default ""）
+2. 配置类 HspSpringConfig 上标注 @ComponentScan("com.hspedu.spring.component")  —— 相当于 beans.xml
+3. configClass.getDeclaredAnnotation(ComponentScan.class).value() 得到要扫描的包
+4. 包名 "." 替换成 "/" → classLoader.getResource(path) 得到目录
+5. 遍历目录下的 .class 文件，拼出全类名
+6. classLoader.loadClass(全类名) → isAnnotationPresent(Component/Controller/Service/Repository)
+7. 有注解就反射创建实例，id = StringUtils.uncapitalize(类名)（@Component 指定了 value 则用 value）
+8. 放入 ConcurrentHashMap ioc
+```
+
+> `Class.forName()` vs `classLoader.loadClass()`：前者会**初始化类**（执行静态代码块），后者只加载不初始化。
+
+---
+
+## 8. 动态代理（AOP 的底层）
+
+### 8.1 JDK 动态代理三要素
+
+```java
+Proxy.newProxyInstance(
+    ClassLoader loader,          // 被代理对象的类加载器
+    Class<?>[] interfaces,       // 被代理对象实现的接口（JDK 代理基于接口）
+    InvocationHandler h          // 调用处理器，核心是 invoke 方法
+);
+```
+
+```java
+InvocationHandler h = new InvocationHandler() {
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        Object result = null;
+        try {
+            System.out.println("前置通知");                 // 横切关注点
+            result = method.invoke(target_obj, args);    // 反射 + 动态绑定 调用目标方法
+            System.out.println("返回通知");
+        } catch (Exception e) {
+            System.out.println("异常通知");
+        } finally {
+            System.out.println("最终通知");
+        }
+        return result;
+    }
+};
+```
+
+- 代理对象的**编译类型**是接口（如 `Vehicle`），**运行类型**是 `com.sun.proxy.$Proxy9` 这样的代理类。
+- 调用 `proxy.run()` → 进入 `invoke()` → `method.invoke(target, args)` 执行真正对象的方法。
+- “动态”体现在：**被代理的对象**和**被调用的方法**都是动态的。
+- `invoke` 中的 try / catch / finally 四个位置，正好对应 AOP 的**前置 / 返回 / 异常 / 最终**四种通知。
+
+### 8.2 演进思路
+
+`proxy2`（交通工具：前后打印）→ `aop/proxy`（计算器日志写死在 invoke 里）→ `aop/proxy3`（抽出 `HspAOP.before()/after()` 静态方法，极简 AOP）→ Spring AOP（用注解声明切面，不再自己写代理）。
+
+---
+
+## 9. AOP（AspectJ 注解方式）
+
+### 9.1 开启方式
+
+```xml
+<context:component-scan base-package="com.hspedu.spring.aop.aspectj"/>
+<aop:aspectj-autoproxy/>   <!-- 开启基于注解的 AOP -->
+```
+
+切面类：`@Aspect` + `@Component`。
+
+### 9.2 五种通知
+
+| 注解 | 执行时机 | 对应 invoke 中的位置 |
+|---|---|---|
+| `@Before` | 目标方法执行前 | try 开头 |
+| `@AfterReturning(returning = "res")` | 正常返回后，可拿到返回值 | try 结尾 |
+| `@AfterThrowing(throwing = "throwable")` | 发生异常时，可拿到异常 | catch |
+| `@After` | 不管是否异常都执行 | finally |
+| `@Around` | 包含以上四种，用 `ProceedingJoinPoint` | 整个 try-catch-finally |
+
+- `returning = "res"` 必须和方法参数 `Object res` **同名**；`throwing` 同理。
+- 环绕通知**必须调用** `joinPoint.proceed()` 来执行目标方法，并返回结果。
+
+```java
+@Around("execution(public float com.hspedu.spring.aop.aspectj.SmartDog.getSum(float, float))")
+public Object doAround(ProceedingJoinPoint joinPoint) {
+    Object result = null;
+    try {
+        // 前置
+        result = joinPoint.proceed();
+        // 返回
+    } catch (Throwable t) {
+        // 异常
+    } finally {
+        // 最终
+    }
+    return result;
+}
+```
+
+### 9.3 切入点表达式
+
+```
+execution(访问修饰符 返回类型 全类名.方法名(形参类型列表))
+例：execution(public float com.hspedu.spring.aop.aspectj.SmartDog.getSum(float, float))
+```
+
+- 通配：`MyCal.*(int)` 表示 `MyCal` 类中参数为一个 int 的所有方法。
+- 切面类和目标类在**同一个包**时，可以省略包名：`execution(public void Car.run())`。
+- 可以用 `||` 组合多个表达式。
+- **可以切接口的方法**：`execution(public void ...UsbInterface.work())` 会对所有实现类（`Phone`、`Camera`）生效。
+- **没有实现接口的类也能被切**（如 `Car`）：此时 Spring 用 **CGLIB** 代理，`car.getClass()` 是 CGLIB 生成的子类。
+
+### 9.4 切入点复用 `@Pointcut`
+
+```java
+@Pointcut("execution(public float com.hspedu.spring.aop.aspectj.SmartDog.getSum(float, float))")
+public void myPointCut() {}
+
+@Before("myPointCut()")
+public void showBeginLog(JoinPoint joinPoint) {...}
+```
+
+### 9.5 JoinPoint 常用方法
+
+| 方法 | 作用 |
+|---|---|
+| `getSignature().getName()` | 目标方法名 |
+| `getSignature().getDeclaringType().getSimpleName()` | 目标方法所属类的简单类名 |
+| `getSignature().getDeclaringTypeName()` | 目标方法所属类的全类名 |
+| `getSignature().getModifiers()` | 方法修饰符（int 值） |
+| `getArgs()` | 方法参数数组 |
+| `getTarget()` | 被代理的目标对象 |
+| `getThis()` | 代理对象自己 |
+
+### 9.6 获取被代理对象的注意点
+
+- 有接口时，要用**接口类型**获取：`ioc.getBean(SmartAnimalable.class)`。
+  用实现类 `SmartDog.class` 获取会失败，因为容器中放的是 JDK 代理对象（`$ProxyXX`），它不是 `SmartDog` 类型。
+
+### 9.7 多个切面的执行顺序 `@Order`
+
+- `@Order(value = 1)`：**值越小优先级越高**。
+- 执行顺序类似 Filter 链 / 洋葱模型：
+
+```
+Order(1).Before → Order(2).Before → 目标方法 → Order(2).AfterReturning/After → Order(1).AfterReturning/After
+```
+
+---
+
+## 10. AOP（XML 配置方式）
+
+切面类就是普通类（不加注解），全部在 XML 中配置：
+
+```xml
+<bean class="com.hspedu.spring.aop.xml.SmartAnimalAspect" id="smartAnimalAspect"/>
+<bean class="com.hspedu.spring.aop.xml.SmartDog" id="smartDog"/>
+
+<aop:config>
+    <aop:pointcut id="myPointCut"
+                  expression="execution(public float com.hspedu.spring.aop.xml.SmartDog.getSum(float, float))"/>
+    <aop:aspect ref="smartAnimalAspect" order="10">
+        <aop:before          method="showBeginLog"      pointcut-ref="myPointCut"/>
+        <aop:after-returning method="showSuccessEndLog" pointcut-ref="myPointCut" returning="res"/>
+        <aop:after-throwing  method="showExceptionLog"  pointcut-ref="myPointCut" throwing="throwable"/>
+        <aop:after           method="showFinallyEndLog" pointcut-ref="myPointCut"/>
+        <!-- <aop:around method="..."/> -->
+    </aop:aspect>
+</aop:config>
+```
+
+| 注解方式 | XML 方式 |
+|---|---|
+| `@Aspect` + `@Component` | `<bean>` + `<aop:aspect ref="">` |
+| `@Pointcut` | `<aop:pointcut id="" expression=""/>` |
+| `@Before` 等 | `<aop:before method="" pointcut-ref=""/>` 等 |
+| `@Order(n)` | `<aop:aspect order="n">` |
+| `<aop:aspectj-autoproxy/>` | `<aop:config>` |
+
+---
+
+## 11. JdbcTemplate
+
+### 11.1 配置（`JdbcTemplate_ioc.xml`）
+
+```xml
+<context:property-placeholder location="classpath:jdbc.properties"/>
+
+<!-- 数据源 c3p0 -->
+<bean class="com.mchange.v2.c3p0.ComboPooledDataSource" id="dataSource">
+    <property name="user" value="${jdbc.user}"/>
+    <property name="password" value="${jdbc.pwd}"/>
+    <property name="driverClass" value="${jdbc.driver}"/>
+    <property name="jdbcUrl" value="${jdbc.url}"/>
+</bean>
+
+<!-- JdbcTemplate：setter 注入数据源 -->
+<bean class="org.springframework.jdbc.core.JdbcTemplate" id="jdbcTemplate">
+    <property name="dataSource" ref="dataSource"/>
+</bean>
+
+<!-- NamedParameterJdbcTemplate：构造器注入数据源 -->
+<bean class="org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate" id="namedParameterJdbcTemplate">
+    <constructor-arg name="dataSource" ref="dataSource"/>
+</bean>
+```
+
+### 11.2 常用 API
+
+| 需求 | API | 返回 |
+|---|---|---|
+| 执行任意 SQL | `execute(sql)` | void |
+| 增 / 删 / 改 | `update(sql, Object... args)` | 受影响行数 int |
+| 批量增删改 | `batchUpdate(sql, List<Object[]> batchArgs)` | `int[]`，每条 SQL 的影响行数 |
+| 查询单行 → 对象 | `queryForObject(sql, RowMapper<T>, args...)` | T |
+| 查询多行 → List | `query(sql, RowMapper<T>, args...)` | `List<T>` |
+| 查询单行单列 | `queryForObject(sql, Class<T> requiredType, args...)` | 如 `String.class`、`Float.class` |
+| 具名参数（Map） | `namedParameterJdbcTemplate.update(sql, Map<String,?>)` | int |
+| 具名参数（对象） | `namedParameterJdbcTemplate.update(sql, new BeanPropertySqlParameterSource(obj))` | int |
+
+```java
+// 结果封装成对象：底层反射 + setter，列名要和属性名一致，不一致就用别名
+String sql = "SELECT id AS monsterId, NAME, skill FROM monster WHERE id = ?";
+RowMapper<Monster> rowMapper = new BeanPropertyRowMapper<>(Monster.class);
+Monster monster = jdbcTemplate.queryForObject(sql, rowMapper, 100);
+
+// 具名参数：:name 形式
+String sql2 = "INSERT INTO monster VALUES(:monsterId, :name, :skill)";
+```
+
+- 使用 `BeanPropertySqlParameterSource` 时，`:xxx` 名字要和对象**属性名**一致。
+- 老韩学 API 的技巧：① 先确定 API 名 ② 按 API 组织参数 ③ 理清调用思路 ④ 由一个 API 推测类似 API。
+
+### 11.3 在 DAO 中使用
+
+```java
+@Repository
+public class MonsterDao {
+    @Resource
+    private JdbcTemplate jdbcTemplate;
+    public void save(Monster monster) {
+        jdbcTemplate.update("INSERT INTO monster VALUES(?,?,?)",
+                monster.getMonsterId(), monster.getName(), monster.getSkill());
+    }
+}
+```
+
+---
+
+## 12. 声明式事务
+
+### 12.1 配置（`tx_ioc.xml`）
+
+```xml
+<!-- 事务管理器：必须指定数据源，表示对哪个数据源做事务控制 -->
+<bean class="org.springframework.jdbc.datasource.DataSourceTransactionManager" id="transactionManager">
+    <property name="dataSource" ref="dataSource"/>
+</bean>
+<!-- 开启基于注解的声明式事务 -->
+<tx:annotation-driven transaction-manager="transactionManager"/>
+```
+
+> 注意引入的是 `tx` 名称空间（`http://www.springframework.org/schema/tx`），不要选成 cache 的 annotation-driven。
+
+### 12.2 `@Transactional` 原理
+
+- 标注在方法（或类）上，方法内所有数据库操作作为**一个事务**。
+- 底层仍是 **AOP + 动态代理**：
+  ```
+  代理对象调用方法 → 事务管理器 doBegin()（关闭自动提交）
+                   → 执行目标方法
+                   → 无异常 doCommit() / 有异常 doRollback()
+  ```
+- 场景：购买商品 = 查价格 + 扣余额 + 减库存，任何一步失败都要整体回滚。
+
+### 12.3 事务传播机制 `propagation`
+
+| 传播属性 | 含义 |
+|---|---|
+| `REQUIRED`（默认） | 有事务就加入，没有就新建 → 外层方法和内层方法**是一个整体事务**，任何一个失败全部回滚 |
+| `REQUIRES_NEW` | 总是新建事务，挂起外层事务 → 内层方法**各自独立**，buyGoodsByTx 成功、buyGoodsByTx2 失败时，前者**不会回滚** |
+
+示例（`MultiplyService.multiBuyGoodsByTx()` 中调用 `buyGoodsByTx` 和 `buyGoodsByTx2`）。
+
+### 12.4 隔离级别 `isolation`
+
+| 隔离级别 | 说明 |
+|---|---|
+| `Isolation.DEFAULT` | 使用数据库默认隔离级别（MySQL 默认 `REPEATABLE_READ`） |
+| `READ_UNCOMMITTED` | 读未提交 |
+| `READ_COMMITTED` | 读已提交：其他事务提交后，当前事务再查能读到最新数据 |
+| `REPEATABLE_READ` | 可重复读：同一事务内两次查询结果一致 |
+| `SERIALIZABLE` | 串行化 |
+
+示例 `buyGoodsByTxISOLATION()`：同一事务内查两次价格，中途在别处修改并提交，`READ_COMMITTED` 下第二次能读到新值；`REPEATABLE_READ` 下读不到。
+
+### 12.5 超时回滚 `timeout`
+
+```java
+@Transactional(timeout = 2)   // 单位：秒；超过 2 秒则回滚。默认 -1 表示使用默认超时/不限制
+```
+
+---
+
+## 13. 易错点 & 复习自测
+
+### 易错点（含本项目代码里值得注意的地方）
+
+1. **按类型 getBean / byType 装配**：容器中同类型 bean 只能有一个。
+2. **AOP 代理对象要用接口类型获取**，用实现类类型获取 JDK 代理对象会报错。
+3. `MyBeanPostProcessor.postProcessBeforeInitialization` 中 `return null`：Spring 5.3 遇到 null 会沿用原 bean，所以没出错，但**规范写法应 `return bean`**。
+4. `GoodsService` 中 `goodsDao.queryPriceById(userId)` 传的是 `userId`，应为 `goodsId`（测试数据都是 1，所以没暴露）。
+5. `HspSpringApplicationContext` 用 `lastIndexOf("\\")` 截取类名，只适用于 Windows 路径；macOS 下要改成 `File.separator` 或 `"/"`。
+6. 作业 `Goods2Service.shopping()` 的 `@Transactional` 被注释掉了，此时多表操作**没有事务保护**。
+7. 补充（课程外常考）：同一个类中 `this.方法()` 自调用不会经过代理，`@Transactional` / AOP 会**失效**。
+8. `@Transactional` 默认只对 `RuntimeException` 和 `Error` 回滚，受检异常需要 `rollbackFor` 指定。
+
+### 自测题
+
+1. `ApplicationContext` 有哪几种 `getBean` 方式？各有什么限制？
+2. 静态工厂和实例工厂拿到的对象，为什么一个 `==` 为 true，一个为 false？
+3. 写出带后置处理器的 Bean 生命周期完整顺序。
+4. `singleton`、`prototype`、`lazy-init` 分别在什么时候创建对象？
+5. `byName` 自动装配是根据什么找 bean 的？
+6. `@Autowired` 和 `@Resource` 的装配策略有什么区别？
+7. 手写注解版容器的步骤？`Class.forName` 和 `loadClass` 的区别？
+8. `Proxy.newProxyInstance` 三个参数分别是什么？代理对象的运行类型是什么？
+9. AOP 五种通知分别对应 `invoke` 里的哪个位置？
+10. 多个切面时 `@Order` 值越小越先还是越后？执行顺序是怎样的？
+11. 没有实现接口的类能被 AOP 切入吗？底层用什么？
+12. `JdbcTemplate` 查询单个对象、多个对象、单行单列分别用什么 API？
+13. `@Transactional` 底层原理？`REQUIRED` 和 `REQUIRES_NEW` 的区别？
+14. MySQL 默认隔离级别是什么？`READ_COMMITTED` 会出现什么现象？
+
+---
+
+## 附：项目文件对照表
+
+| 知识点 | 配置文件 | 主要代码 |
+|---|---|---|
+| XML 配置 bean / 工厂 / 继承 / 作用域 / 生命周期 | `beans.xml` | `test/SpringBeanTest.java`、`bean/`、`factory/` |
+| 后置处理器 | `beans02.xml` | `bean/MyBeanPostProcessor.java` |
+| 自动装配 / 属性文件 | `beans03.xml`、`my.properties` | `service/OrderService`、`web/OrderAction` |
+| SpEL | `beans04.xml` | `bean/SpELBean.java` |
+| 注解 + 组件扫描 | `beans05.xml`、`beans06.xml` | `component/` |
+| 泛型依赖注入 | `beans07.xml` | `depinjection/` |
+| 手写容器 | `beans.xml` | `hspapplicationcontext/`、`annotation/` |
+| 动态代理 | — | `proxy2/`、`aop/proxy/`、`aop/proxy3/` |
+| AOP 注解 | `beans08.xml`、`beans10.xml` | `aop/aspectj/`、`aop/homework/` |
+| AOP XML | `beans09.xml`、`beans11.xml` | `aop/xml/`、`aop/homework/xml/` |
+| JdbcTemplate | `JdbcTemplate_ioc.xml`、`jdbc.properties` | `test/JdbcTemplateTest.java`、`jdbctemplate/dao/` |
+| 声明式事务 | `tx_ioc.xml`、`shopping_ioc.xml` | `tx/` |

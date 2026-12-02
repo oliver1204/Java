@@ -4,7 +4,6 @@ import java.util.Arrays;
 
 //输入ctrl + H 可以看到类的继承关系
 public class Sub extends Base { //子类
-
     public Sub(String name, int age) {
         //1. 老师要调用父类的无参构造器, 如下或者 什么都不写,默认就是调用super()
         //super();//父类的无参构造器
@@ -17,8 +16,6 @@ public class Sub extends Base { //子类
         //细节: super() 和 this() 都只能放在构造器第一行，因此这两个方法不能共存在一个构造器
         //this() 不能再使用了
         System.out.println("子类Sub(String name, int age)构造器被调用....");
-
-
     }
 
     public Sub() {//无参构造器

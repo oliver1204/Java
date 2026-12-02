@@ -8,9 +8,10 @@ public class PolyDetail03 {
 
         //aa 编译类型 AA, 运行类型是BB
         //BB是AA子类
+        // instanceof是判断对象的运行类型是否为** 类型或** 类型的子类型。
         AA aa = new BB();
-        System.out.println(aa instanceof AA);
-        System.out.println(aa instanceof BB);
+        System.out.println(aa instanceof AA); // true
+        System.out.println(aa instanceof BB); // true
 
         Object obj = new Object();
         System.out.println(obj instanceof AA);//false

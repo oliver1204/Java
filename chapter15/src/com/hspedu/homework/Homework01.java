@@ -1,7 +1,5 @@
 package com.hspedu.homework;
 
-import org.junit.jupiter.api.Test;
-
 import java.util.List;
 
 /**
@@ -10,13 +8,6 @@ import java.util.List;
  */
 public class Homework01 {
     public static void main(String[] args) {
-
-    }
-
-    @Test
-    public void testList() {
-        //说明
-        //这里我们给T 指定类型是User
         DAO<User> dao = new DAO<>();
         dao.save("001", new User(1,10,"jack"));
         dao.save("002", new User(2,18,"king"));
@@ -33,7 +24,6 @@ public class Homework01 {
         System.out.println("list=" + list);
 
         System.out.println("id=003 " + dao.get("003"));//milan
-
     }
 }
 /**

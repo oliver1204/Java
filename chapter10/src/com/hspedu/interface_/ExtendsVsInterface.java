@@ -52,4 +52,5 @@ class LittleMonkey extends Monkey implements Fishable,Birdable {
     public void flying() {
         System.out.println(getName() + " 通过学习，可以像鸟儿一样飞翔...");
     }
+
 }

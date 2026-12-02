@@ -17,6 +17,7 @@ public class MemberInnerClass01 {
         inner08Instance.say();
 
 
+
     }
 }
 

@@ -1,5 +1,7 @@
 package com.hspedu.extend_;
 
+import java.util.Arrays;
+
 public class ExtendsDetail {
     public static void main(String[] args) {
 //        System.out.println("===第1个对象====");
@@ -8,6 +10,7 @@ public class ExtendsDetail {
 //        Sub sub2 = new Sub("jack"); //创建了子类对象 sub2
         System.out.println("===第3对象====");
         Sub sub3 = new Sub("king", 10); //创建了子类对象 sub2
-        //sub.sayOk();
+        sub3.sayOk();
+        System.out.println("n1 = " + sub3.n1 + "n2 = " + sub3.n2);
     }
 }

@@ -12,7 +12,7 @@ public class CustomGeneric_ {
     public static void main(String[] args) {
 
         //T=Double, R=String, M=Integer
-        Tiger<Double,String,Integer> g = new Tiger<>("john");
+        Tiger<Double, String, Integer> g = new Tiger<>("john");
         g.setT(10.9); //OK
         //g.setT("yy"); //错误，类型不对
         System.out.println(g);
