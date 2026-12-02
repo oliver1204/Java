@@ -96,6 +96,18 @@
     2. factory-method 指定使用实例工厂对象的哪个方法返回bean
     3. constructor-arg value="monster03" 指定获取到实例工厂中的哪个monster
     -->
+
+    <!--
+        1. 静态方法：不用 new，可以直接用类名调用
+        public class Util {
+            public static void hello() {
+                System.out.println("hello");
+            }
+        }
+
+        // 调用
+        Util.hello();   // ✅ 不需要 new Util()
+    -->
     <bean id="my_monster02" factory-bean="myInstanceFactory" factory-method="getMonster">
         <constructor-arg value="monster03"/>
     </bean>

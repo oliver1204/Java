@@ -152,19 +152,68 @@ String[] names = ioc.getBeanDefinitionNames();
 
 ```xml
 <!-- 静态工厂 -->
+<!-- class 写工厂类，factory-method 写静态方法名 -->
 <bean id="my_monster01" class="com.hspedu.spring.factory.MyStaticFactory" factory-method="getMonster">
-    <constructor-arg value="monster02"/>
+    <constructor-arg value="monster02"/> <!-- 传给 getMonster 的参数 -->
 </bean>
+<!--
+    - getBean("my_monster01") 拿到的是 Monster，不是工厂。
+    - 工厂类本身不会放进容器。
+    - 调用静态方法不需要 new，静态代码块在类加载时执行。
+-->
 <!-- 实例工厂 -->
+<!-- 第一步：先把工厂自己配置成 bean -->
 <bean class="com.hspedu.spring.factory.MyInstanceFactory" id="myInstanceFactory"/>
+<!-- 第二步：用 factory-bean 指定工厂对象，不写 class -->
 <bean id="my_monster02" factory-bean="myInstanceFactory" factory-method="getMonster">
     <constructor-arg value="monster03"/>
 </bean>
+<!--
+    - 工厂本身也是容器里的一个 bean。
+    - 可以配置多个工厂实例，每个实例各自持有不同的数据。
+-->
+
 <!-- FactoryBean -->
+<!-- 写法和普通 bean 一样，不需要 factory-method -->
 <bean id="my_monster05" class="com.hspedu.spring.factory.MyFactoryBean">
     <property name="key" value="monster04"/>
 </bean>
+<!--
+    - class 写的是 MyFactoryBean，但 getBean 返回的是 getObject() 的结果。这是它和普通 bean 最大的不同。
+    - 名字前面加 &，拿到的是工厂对象本身。
+    - 参数通过 property（setter）注入，不使用 constructor-arg。
+-->
 ```
+
+工厂类实现 Spring 提供的 FactoryBean<T> 接口，Spring 会识别出它是工厂，并自动调用它的 getObject()。
+```java
+public class MyFactoryBean implements FactoryBean<Monster> {
+private String key;   // 通过 property 注入
+private Map<String, Monster> monsterMap;
+{
+monsterMap = new HashMap<>();
+monsterMap.put("monster04", new Monster(400, "唐僧", "紧箍咒"));
+}
+public void setKey(String key) { this.key = key; }
+
+    @Override
+    public Monster getObject() {          // 真正返回给使用者的对象
+        return monsterMap.get(key);
+    }
+    @Override
+    public Class<?> getObjectType() {     // 产品的类型
+        return Monster.class;
+    }
+    @Override
+    public boolean isSingleton() {        // 产品是否单例
+        return true;
+    }
+}
+```
+怎么选
+- 第三方类本来就提供静态方法（例如 Xxx.getInstance()），用静态工厂，直接配置 factory-method。
+- 工厂需要先配置或注入状态，再生产对象，用实例工厂。
+- 写框架或整合组件、创建逻辑复杂、希望使用方像配置普通 bean 一样简单，用 FactoryBean。例如 MyBatis 的 SqlSessionFactoryBean、Spring AOP 的 ProxyFactoryBean。
 
 > Java 基础回顾：`static {}` 静态代码块随**类加载**执行，只执行一次；普通代码块 `{}` 每次**创建对象**都执行。
 
