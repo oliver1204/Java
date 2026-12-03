@@ -371,15 +371,15 @@ User findById(Integer id);
 // 实现类：真正操作数据库
 @Repository
 public class UserDaoImpl implements UserDao {
-@Override
-public void save(User user) {
-System.out.println("保存用户到数据库：" + user);
-}
-@Override
-public User findById(Integer id) {
-// 执行 SQL 查询...
-return null;
-}
+    @Override
+    public void save(User user) {
+      System.out.println("保存用户到数据库：" + user);
+    }
+    @Override
+    public User findById(Integer id) {
+        // 执行 SQL 查询...
+        return null;
+    }
 }
 ```
 业务层把它注入进来使用：
