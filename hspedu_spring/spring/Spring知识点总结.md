@@ -406,9 +406,16 @@ public class UserService {
 <context:component-scan base-package="com.hspedu.spring.component"/>
 
 <!-- resource-pattern：只扫描 User 开头的类 -->
+<!-- 真正引用的文件是spring编译后的out文件夹，
+在out文件中，这些类已经不是xx.java了，而是 xx.class
+例如：[MyComponent.class](out/production/spring/com/hspedu/spring/component/MyComponent.class)
+-->
 <context:component-scan base-package="..." resource-pattern="User*.class"/>
 
-<!-- 排除某种注解 -->
+<!-- 
+排除某种注解 type="annotation" 注解 
+排除Service类
+-->
 <context:component-scan base-package="...">
     <context:exclude-filter type="annotation" expression="org.springframework.stereotype.Service"/>
 </context:component-scan>
@@ -472,7 +479,84 @@ public class BaseService<T> {
 > `Class.forName()` vs `classLoader.loadClass()`：前者会**初始化类**（执行静态代码块），后者只加载不初始化。
 
 ---
+### 7.3 @Target
+@Target 是 Java 的元注解（用来修饰注解的注解），作用是规定一个注解能标注在哪些位置，比如只能加在类上，或者只能加在方法上。
 
+它位于 java.lang.annotation.Target 包下。
+
+示例
+
+```java
+import java.lang.annotation.*;
+
+@Target({ElementType.TYPE, ElementType.METHOD})  // 只能用在类/接口和方法上
+@Retention(RetentionPolicy.RUNTIME)              // 运行时保留，反射可以读到
+public @interface MyLog {
+  String value() default "";
+}
+
+@MyLog              // ✅ 加在类上
+public class UserService {
+
+    @MyLog          // ✅ 加在方法上
+    public void save() {}
+
+    @MyLog          // ❌ 编译报错：不允许加在字段上
+    private String name;
+}
+```
+如果不写 @Target，这个注解几乎可以加在任何声明上。
+
+ElementType 取值
+
+| 取值 | 能标注的位置 | 例子 |
+|---|---|---|
+| `TYPE` | 类、接口、枚举、注解 | `@Component`、`@Service` |
+| `FIELD` | 成员变量（包括枚举常量） | `@Autowired`（也能用在字段上） |
+| `METHOD` | 方法 | `@Override`、`@Before` |
+| `PARAMETER` | 方法参数 | `@RequestParam` |
+| `CONSTRUCTOR` | 构造器 | `@Autowired`（也能用在构造器上） |
+| `LOCAL_VARIABLE` | 局部变量 | 很少用 |
+| `ANNOTATION_TYPE` | 注解（用来定义元注解） | `@Target`、`@Retention` 本身 |
+| `PACKAGE` | 包（写在 `package-info.java` 里） | 很少用 |
+| `TYPE_PARAMETER` | 泛型参数（Java 8+） | `class A<@NotNull T>` |
+| `TYPE_USE` | 任何使用类型的地方（Java 8+） | `@NotNull String s` |
+
+看看 Spring 源码
+```java
+@Target(ElementType.TYPE)            // @Component 只能加在类上
+@Retention(RetentionPolicy.RUNTIME)
+@Documented
+@Indexed
+public @interface Component { ... }
+
+@Target({ElementType.CONSTRUCTOR, ElementType.METHOD, ElementType.PARAMETER,
+ElementType.FIELD, ElementType.ANNOTATION_TYPE})
+@Retention(RetentionPolicy.RUNTIME)
+@Documented
+public @interface Autowired { ... }  // 所以 @Autowired 能加在字段、setter、构造器上
+```
+四个元注解
+
+| 元注解 | 作用 |
+|---|---|
+| `@Target` | 注解能用在哪里 |
+| `@Retention` | 注解保留到什么时候：`SOURCE`（只在源码中）、`CLASS`（保留到字节码，默认值）、`RUNTIME`（运行时可以通过反射读取） |
+| `@Documented` | 生成 javadoc 时包含这个注解 |
+| `@Inherited` | 子类会继承父类上的这个注解（只对类上的注解有效） |
+
+自定义注解如果想在运行时通过反射读取（Spring 就是这样处理注解的），一定要写上 @Retention(RetentionPolicy.RUNTIME)。
+
+注意别和 AOP 里的 @target 混淆
+
+你正在学 AOP，会碰到小写开头的 @target(...)。它是 AspectJ 切入点表达式里的写法，和上面的元注解没有关系：
+
+// 匹配目标类上标注了 @MyLog 的所有方法
+@Before("@target(com.hspedu.spring.MyLog)")
+public void before() { ... }
+
+- @Target（大写 T）：Java 元注解，规定注解能用在哪里。
+- @target(...)（小写 t）：AspectJ 切入点表达式，按目标类上的注解匹配方法。
 ## 8. 动态代理（AOP 的底层）
 
 ### 8.1 JDK 动态代理三要素
