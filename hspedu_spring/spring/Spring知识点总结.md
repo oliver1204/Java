@@ -237,11 +237,11 @@ public void setKey(String key) { this.key = key; }
 
 ### 4.3 作用域（`scope`）与懒加载（`lazy-init`）
 
-| 配置 | 何时创建 | getBean 结果 |
-|---|---|---|
-| `scope="singleton"`（默认） | 容器启动时就创建 | 每次返回**同一个**对象 |
+| 配置                                   | 何时创建 | getBean 结果 |
+|--------------------------------------|---|---|
+| `scope="singleton"`（默认，单例）           | 容器启动时就创建 | 每次返回**同一个**对象 |
 | `scope="singleton" lazy-init="true"` | 第一次 `getBean` 时才创建 | 同一个对象 |
-| `scope="prototype"` | 每次 `getBean` 时才创建 | 每次都是**新对象** |
+| `scope="prototype"` 多例               | 每次 `getBean` 时才创建 | 每次都是**新对象** |
 
 ### 4.4 Bean 生命周期
 
