@@ -225,9 +225,9 @@ public void setKey(String key) { this.key = key; }
 
 ```xml
 <!-- abstract="true"：只用于被继承，本身不能被获取/实例化 -->
-<bean id="monster12" class="...Monster" abstract="true"> ...属性... </bean>
+<bean id="monster12" class="com.hspedu.spring.bean.Monster" abstract="true"> ...属性... </bean>
 <!-- parent：属性值从 monster12 继承 -->
-<bean id="monster13" class="...Monster" parent="monster12"/>
+<bean id="monster13" class="com.hspedu.spring.bean.Monster" parent="monster12"/>
 ```
 
 ### 4.2 Bean 创建顺序（`depends-on`）
@@ -294,7 +294,7 @@ public class MyBeanPostProcessor implements BeanPostProcessor {
 
 ```xml
 <context:property-placeholder location="classpath:my.properties"/>
-<bean class="...Monster" id="monster1000">
+<bean class="com.hspedu.spring.bean.Monster" id="monster1000">
     <property name="monsterId" value="${monsterId}"/>
     <property name="name" value="${name}"/>
 </bean>
@@ -336,9 +336,69 @@ public class MyBeanPostProcessor implements BeanPostProcessor {
 | `@Service` | 业务层 |
 | `@Repository` | 持久层（DAO） |
 
+持久化层又叫 DAO 层（Data Access Object）或数据访问层，负责和数据库打交道，也就是对数据做增删改查（CRUD）。持久化层的类就是专门写这些数据库操作的类。
+
+"持久化"的意思是把内存里的数据保存到数据库、文件这类不会因断电而丢失的地方。
+
+在三层架构中的位置
+
+```
+浏览器请求
+  ↓
+Controller（表现层 / Web 层）   接收请求、返回响应
+  ↓
+Service（业务层）               处理业务逻辑、事务
+  ↓
+DAO / Repository（持久化层）    执行 SQL，读写数据库
+  ↓
+数据库
+```
+
 > 四个注解在 Spring 眼里功能一样，区分只是为了可读性。
 > **默认 id = 类名首字母小写**（如 `UserDao` → `userDao`）；可用 `@Repository(value = "hspUserDao")` 指定 id。
 
+在 Spring 中怎么标注
+
+持久化层的类用 `@Repository` 注解，Spring 扫描时会把它放进容器：
+
+```java
+// 接口：定义能做哪些数据操作
+public interface UserDao {
+void save(User user);
+User findById(Integer id);
+}
+
+// 实现类：真正操作数据库
+@Repository
+public class UserDaoImpl implements UserDao {
+@Override
+public void save(User user) {
+System.out.println("保存用户到数据库：" + user);
+}
+@Override
+public User findById(Integer id) {
+// 执行 SQL 查询...
+return null;
+}
+}
+```
+业务层把它注入进来使用：
+```java
+@Service
+public class UserService {
+@Autowired
+private UserDao userDao;   // 注入持久化层对象
+
+    public void register(User user) {
+        // 业务判断……
+        userDao.save(user);
+    }
+}
+```
+配置包扫描（XML 写法）：
+```java
+<context:component-scan base-package="com.hspedu.spring.component"/>
+```
 ### 6.2 组件扫描
 
 ```xml
