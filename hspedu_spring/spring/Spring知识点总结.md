@@ -396,7 +396,7 @@ private UserDao userDao;   // 注入持久化层对象
 }
 ```
 配置包扫描（XML 写法）：
-```java
+```xml
 <context:component-scan base-package="com.hspedu.spring.component"/>
 ```
 ### 6.2 组件扫描
