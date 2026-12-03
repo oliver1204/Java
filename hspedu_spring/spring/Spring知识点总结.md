@@ -386,8 +386,8 @@ public class UserDaoImpl implements UserDao {
 ```java
 @Service
 public class UserService {
-@Autowired
-private UserDao userDao;   // 注入持久化层对象
+    @Autowired
+    private UserDao userDao;   // 注入持久化层对象
 
     public void register(User user) {
         // 业务判断……
