@@ -85,7 +85,58 @@ ApplicationContext ioc = new ClassPathXmlApplicationContext("beans.xml");
 要点：
 
 - **先登记、后创建**：扫描阶段只生成 `BeanDefinition`，对象在第 4 步才创建。
-- **后置处理器一定先于普通 bean 创建**，否则普通 bean 创建时就没有处理器可以调用。
+- **后置处理器一定先于普通 bean 创建**，原因见 2.1。
+
+### 2.1 为什么后置处理器必须先于普通 bean 创建
+
+一句话：后置处理器是在普通 bean **创建的过程中**被调用的。如果某个 bean 创建时处理器还不存在，就没有处理器能处理它，而且以后也没有补救的机会。
+
+**① 调用发生在创建 bean 的过程中**
+
+```
+创建 bean（伪代码）
+  instance = 反射调用构造器
+  依赖注入
+  for (处理器 : 当前已有的所有后置处理器)  instance = 处理器.Before(instance)
+  初始化方法
+  for (处理器 : 当前已有的所有后置处理器)  instance = 处理器.After(instance)
+  放入单例池
+```
+
+两个循环遍历的是**当时**已有的处理器。如果那时处理器还没创建，循环什么都不做，bean 就以原样进了单例池。
+
+**② 单例只创建一次，错过就补不回来**
+
+单例 bean 只在容器启动时创建一次，之后 `getBean` 都是从单例池里直接取。如果 `smartDog` 先创建、AOP 代理创建器后创建：
+
+- 单例池里存的就是原始的 `SmartDog`，不是代理对象，AOP 不生效；
+- 之后再调用 `getBean`，也不会重新走创建流程，没有机会换成代理对象。
+
+**③ 很多核心功能本身就是后置处理器**
+
+| 功能 | 负责的后置处理器 | 如果它比普通 bean 晚创建 |
+|---|---|---|
+| `@Autowired` 注入 | `AutowiredAnnotationBeanPostProcessor` | 字段是 `null` |
+| `@PostConstruct` | `CommonAnnotationBeanPostProcessor` | 初始化方法不执行 |
+| AOP | `AnnotationAwareAspectJAutoProxyCreator` | 拿到原对象，切面不生效 |
+
+所以容器启动时的顺序是固定的：
+
+```
+扫描并登记所有 BeanDefinition
+  → 先找出并创建所有 BeanPostProcessor
+  → 再创建普通单例 bean（创建时每个处理器都已就位）
+```
+
+**④ 延伸：后置处理器自己依赖普通 bean**
+
+创建后置处理器时，如果它注入了普通 bean，Spring 会把这些 bean 提前创建出来。这时处理器还没有全部就位，所以这些 bean 可能不会被完整处理（比如不会被代理），Spring 会打印日志：
+
+```
+Bean 'xxx' ... is not eligible for getting processed by all BeanPostProcessors
+```
+
+所以后置处理器里尽量不要注入普通业务 bean。
 
 ---
 
