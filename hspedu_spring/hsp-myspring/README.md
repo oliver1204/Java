@@ -1,14 +1,14 @@
 # 手写 Spring 底层机制 知识点总结
 
-> 主线：扫描包 → BeanDefinition → 单例池 / 多例 → 依赖注入 `@Autowired` → 初始化 `InitializingBean` → 后置处理器 `BeanPostProcessor` → 在后置处理器里返回代理对象实现 AOP
+> 主线：容器创建、初始化与获取 bean 的过程（原生 Spring 对照）→ 扫描包 → BeanDefinition → 单例池 / 多例 → 依赖注入 `@Autowired` → 初始化 `InitializingBean` → 后置处理器 `BeanPostProcessor` → 在后置处理器里返回代理对象实现 AOP
 >
-> 本笔记只讲本模块的手写实现。Spring 的通用概念（生命周期、后置处理器、动态代理、AOP 通知等）见 `spring/Spring知识点总结.md`。
+> 本笔记讲手写实现，以及与之对应的原生 Spring 容器源码流程。Spring 的通用概念（生命周期、后置处理器、动态代理、AOP 通知等）见 `spring/Spring知识点总结.md`。
 
 ---
 
 ## 目录
 
-1. [IoC 容器的整体结构与执行流程](#1-ioc-容器的整体结构与执行流程)
+1. [Spring 容器创建、初始化与获取 bean 的过程](#1-spring-容器创建初始化与获取-bean-的过程)
 2. [自定义注解：用注解 + 反射代替 XML](#2-自定义注解用注解--反射代替-xml)
 3. [BeanDefinition：先登记 bean 信息，再创建对象](#3-beandefinition先登记-bean-信息再创建对象)
 4. [单例池与作用域的实现](#4-单例池与作用域的实现)
@@ -22,7 +22,21 @@
 
 ---
 
-## 1. IoC 容器的整体结构与执行流程
+## 1. Spring 容器创建、初始化与获取 bean 的过程
+
+### 1.1 总览
+
+![img_1.png](img_1.png)
+
+不管是原生 Spring 还是手写版，从创建容器到 `getBean` 拿到对象，都分三步：
+
+1. **登记**：读配置 / 扫描包，把每个 bean 的信息记成 `BeanDefinition`，这时还不创建对象。
+2. **初始化容器**：先创建后置处理器，再把所有（非懒加载的）单例 bean 创建好，放进单例池。
+3. **获取**：`getBean` 时，单例直接从池里取，多例每次新建。
+
+**容器预创建单例时调用的也是 `getBean` / `createBean`**，所以"创建"和"获取"走的是同一套流程。
+
+### 1.2 手写版的实现流程
 
 ```
 new HspSpringApplicationContext(HspSpringConfig.class)
@@ -60,6 +74,114 @@ getBean(name)
 | `beanDefinitionMap` | `ConcurrentHashMap<String, BeanDefinition>` | 所有 bean 的"图纸"（Class + scope） |
 | `singletonObjects` | `ConcurrentHashMap<String, Object>` | 单例池，存创建好的单例对象 |
 | `beanPostProcessorList` | `List<BeanPostProcessor>` | 所有后置处理器 |
+
+### 1.3 原生 Spring 的容器创建：`refresh()` 方法
+![img_2.png](img_2.png)
+以 `new ClassPathXmlApplicationContext("beans.xml")` 为例（Spring 5.3 源码方法名）。构造器的主要工作是记下配置文件路径，然后调用 `refresh()`。整个启动过程都在这个方法里：
+
+```
+refresh()
+ ├─ 1. prepareRefresh()                     准备：记录启动时间，初始化环境变量
+ ├─ 2. obtainFreshBeanFactory()             创建 DefaultListableBeanFactory，解析 beans.xml
+ │       └─ loadBeanDefinitions()           <bean> 和 component-scan 扫描到的类
+ │                                           → 封装成 BeanDefinition → 放入 beanDefinitionMap
+ ├─ 3. prepareBeanFactory()                 注册一些内置组件（类加载器、环境对象等）
+ ├─ 4. invokeBeanFactoryPostProcessors()    执行 BeanFactoryPostProcessor：修改 BeanDefinition
+ │                                           例：把 ${jdbc.url} 替换成属性文件里的值
+ ├─ 5. registerBeanPostProcessors()         创建并排序所有 BeanPostProcessor  ← 先于普通 bean
+ ├─ 6. initMessageSource()                  国际化
+ ├─ 7. initApplicationEventMulticaster()    事件广播器
+ ├─ 8. onRefresh()                          留给子类扩展（Spring Boot 在这里启动 Tomcat）
+ ├─ 9. registerListeners()                  注册监听器
+ ├─ 10. finishBeanFactoryInitialization()   创建所有非懒加载的单例 bean  ← 重点
+ │        └─ preInstantiateSingletons()     遍历 beanDefinitionNames，逐个 getBean(name)
+ └─ 11. finishRefresh()                     发布 ContextRefreshedEvent，容器启动完成
+```
+
+两种后置处理器容易混淆：
+
+| | `BeanFactoryPostProcessor` | `BeanPostProcessor` |
+|---|---|---|
+| 处理对象 | `BeanDefinition`（还没有对象） | bean 实例 |
+| 执行时机 | 第 4 步，所有 bean 创建之前 | 每个 bean 初始化前后 |
+| 典型用途 | 解析 `${}` 占位符；处理 `@Configuration` / `@ComponentScan` | `@Autowired`、`@PostConstruct`、AOP |
+
+注意第 10 步：容器预创建单例时，调用的也是 `getBean`。所以**创建和获取走的是同一套流程**。
+
+### 1.4 原生 Spring 的获取 bean：`getBean()` → `doGetBean()`
+
+```
+getBean(name)
+ └─ doGetBean(name)
+     ├─ 1. 处理名字：去掉 FactoryBean 的 "&" 前缀，把别名转成真实名字
+     ├─ 2. getSingleton(beanName)：查单例缓存（三级缓存）
+     │       singletonObjects       一级：完整的单例 bean（单例池）
+     │       earlySingletonObjects  二级：提前暴露的半成品 bean
+     │       singletonFactories     三级：生成半成品 bean 的工厂
+     │     找到了 → 如果是 FactoryBean，就调用 getObject() → 返回
+     │
+     ├─ 3. 没找到，准备创建：
+     │     ├─ 多例正在创建中又被请求 → 多例之间的循环依赖，直接抛异常
+     │     ├─ 合并父子 BeanDefinition（处理 parent 继承）
+     │     └─ 先创建 depends-on 指定的 bean
+     │
+     ├─ 4. 按作用域创建：
+     │     ├─ singleton → getSingleton(beanName, () -> createBean(...))
+     │     │               创建完放入 singletonObjects，以后直接取
+     │     ├─ prototype → 每次直接 createBean(...)，不缓存
+     │     └─ 其他作用域（request / session）→ 由对应的 Scope 对象管理
+     │
+     └─ 5. 指定了类型时，检查并转换类型后返回
+```
+
+`getBean(Class)` 按类型获取时，会先根据类型找出所有匹配的 beanName：
+
+- 正好 1 个：按名字走上面的流程；
+- 有多个：抛 `NoUniqueBeanDefinitionException`，除非其中一个标了 `@Primary`；
+- 一个都没有：抛 `NoSuchBeanDefinitionException`。
+
+### 1.5 原生 Spring 的创建 bean：`createBean()` → `doCreateBean()`
+
+这就是 Bean 生命周期在源码中的样子：
+
+```
+createBean()
+ ├─ resolveBeforeInstantiation()        InstantiationAwareBeanPostProcessor 可以直接返回一个对象，跳过后面的步骤（很少用）
+ └─ doCreateBean()
+     ├─ 1. 实例化  createBeanInstance()          反射调用构造器 / 工厂方法
+     ├─ 2. 收集注入点                             AutowiredAnnotationBeanPostProcessor 找出 @Autowired 字段和方法
+     ├─ 3. 提前暴露  addSingletonFactory()         把半成品放进三级缓存，用于解决单例循环依赖
+     ├─ 4. 属性填充  populateBean()               setter 注入、autowire、@Autowired / @Resource 注入
+     ├─ 5. 初始化  initializeBean()
+     │     ├─ a. Aware 回调                      BeanNameAware、BeanFactoryAware ...
+     │     ├─ b. BeanPostProcessor Before        ApplicationContextAware、@PostConstruct 在这里执行
+     │     ├─ c. 初始化方法                      afterPropertiesSet() → init-method
+     │     └─ d. BeanPostProcessor After         AOP 在这里返回代理对象
+     └─ 6. 注册销毁回调                          有销毁方法的 bean 登记下来，容器关闭时调用
+```
+
+最终放进单例池的是第 5d 步的返回值，所以被 AOP 切到的 bean，池里存的是代理对象。
+
+### 1.6 容器关闭
+
+```java
+((ConfigurableApplicationContext) ioc).close();
+```
+
+- 单例 bean 按顺序执行销毁方法：`@PreDestroy` → `DisposableBean.destroy()` → `destroy-method`。
+- **多例 bean 不会被容器销毁**：容器只负责创建，不保存它的引用。
+
+### 1.7 手写版与原生 Spring 的流程对应
+
+| 原生 Spring | 手写版 |
+|---|---|
+| `loadBeanDefinitions` → `beanDefinitionMap` | `beanDefinitionsByScan` → `beanDefinitionMap` |
+| `registerBeanPostProcessors` | 扫描时直接放进 `beanPostProcessorList` |
+| `preInstantiateSingletons` | 构造器里遍历 `beanDefinitionMap`，创建单例 |
+| `doGetBean`：先查三级缓存，没有就创建 | `getBean`：单例从 `singletonObjects` 取，多例调用 `createBean` |
+| `doCreateBean`：实例化 → 填充 → Aware → Before → 初始化 → After | `createBean`：实例化 → `@Autowired` → Before → `afterPropertiesSet` → After |
+
+两者的具体差异见第 9 节。
 
 ---
 
@@ -322,3 +444,7 @@ for (Method m : SmartAnimalAspect.class.getDeclaredMethods()) {
 5. `createBean` 中调用后置处理器时，为什么要先判断返回值是否为 `null` 再替换 instance？多个后置处理器是怎样串起来的？
 6. 为什么 `getBean("smartDog")` 不能强转成 `SmartDog`？
 7. 如果要支持 `@Before` 注解里的切入点表达式，需要在哪个阶段解析？解析结果存在哪里？
+8. `refresh()` 中哪一步创建后置处理器、哪一步创建普通单例 bean？
+9. `BeanFactoryPostProcessor` 和 `BeanPostProcessor` 有什么区别？
+10. 原生 Spring 中 `getBean` 时单例和多例的处理有什么不同？三级缓存分别存什么？
+11. 写出原生 Spring `doCreateBean` 的主要步骤，AOP 代理在哪一步产生？
