@@ -5,9 +5,14 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="32483ae5-9492-4e81-8991-31ac0610f6a4" name="更改" comment="add">
-      <change afterPath="$PROJECT_DIR$/hsp-spring/img_2.png" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/compiler.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/compiler.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/hsp-myspring/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/hsp-myspring/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/hsp-myspring/img_2.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/hsp-myspring/src/main/java/com/hspedu/spring/ioc/BeanDefinition.java" beforeDir="false" afterPath="$PROJECT_DIR$/hsp-myspring/src/main/java/com/hspedu/spring/ioc/BeanDefinition.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/hsp-myspring/src/main/java/com/hspedu/spring/ioc/HspSpringApplicationContext.java" beforeDir="false" afterPath="$PROJECT_DIR$/hsp-myspring/src/main/java/com/hspedu/spring/ioc/HspSpringApplicationContext.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/hsp-spring/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/hsp-spring/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/hsp-spring/pom.xml" beforeDir="false" afterPath="$PROJECT_DIR$/hsp-spring/pom.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../wkpos-lab" beforeDir="false" afterPath="$PROJECT_DIR$/../wkpos-lab" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -86,5 +91,44 @@
   <component name="VcsManagerConfiguration">
     <MESSAGE value="add" />
     <option name="LAST_COMMIT_MESSAGE" value="add" />
+  </component>
+  <component name="XDebuggerManager">
+    <breakpoint-manager>
+      <breakpoints>
+        <line-breakpoint enabled="true" type="java-line">
+          <url>file://$PROJECT_DIR$/hsp-myspring/target/classes/com/hspedu/spring/ioc/HspSpringApplicationContext.class</url>
+          <line>104</line>
+          <option name="timeStamp" value="2" />
+        </line-breakpoint>
+        <line-breakpoint enabled="true" type="java-line">
+          <url>file://$PROJECT_DIR$/hsp-myspring/target/classes/com/hspedu/spring/ioc/HspSpringApplicationContext.class</url>
+          <line>158</line>
+          <option name="timeStamp" value="3" />
+        </line-breakpoint>
+        <line-breakpoint enabled="true" type="java-line">
+          <url>file://$PROJECT_DIR$/hsp-myspring/src/main/java/com/hspedu/spring/ioc/HspSpringApplicationContext.java</url>
+          <line>269</line>
+          <option name="timeStamp" value="7" />
+        </line-breakpoint>
+        <line-breakpoint enabled="true" type="java-method">
+          <url>file://$PROJECT_DIR$/hsp-myspring/src/main/java/com/hspedu/spring/ioc/HspSpringApplicationContext.java</url>
+          <line>67</line>
+          <properties class="com.hspedu.spring.ioc.HspSpringApplicationContext" method="beanDefinitionsByScan">
+            <option name="EMULATED" value="true" />
+            <option name="WATCH_EXIT" value="false" />
+          </properties>
+          <option name="timeStamp" value="4" />
+        </line-breakpoint>
+        <line-breakpoint enabled="true" type="java-method">
+          <url>file://$PROJECT_DIR$/hsp-myspring/src/main/java/com/hspedu/spring/ioc/HspSpringApplicationContext.java</url>
+          <line>182</line>
+          <properties class="com.hspedu.spring.ioc.HspSpringApplicationContext" method="createBean">
+            <option name="EMULATED" value="true" />
+            <option name="WATCH_EXIT" value="false" />
+          </properties>
+          <option name="timeStamp" value="6" />
+        </line-breakpoint>
+      </breakpoints>
+    </breakpoint-manager>
   </component>
 </project>

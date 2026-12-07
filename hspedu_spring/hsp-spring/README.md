@@ -286,7 +286,21 @@ ApplicationContext ioc = new AnnotationConfigApplicationContext(AopConfig.class)
 3. 有切面类、但没有开启 AOP（缺 `<aop:aspectj-autoproxy/>`），不会生成代理。
 4. 后置处理器既在 XML 注册又加 `@Component` 并被扫描，会被注册两次。
 5. 后置处理器的方法返回 `null`：Spring 5.3 会沿用原 bean，但规范写法是 `return bean`。
-6. `@PostConstruct` 属于 `javax.annotation`：JDK 8 自带；JDK 11 起被移除，需要加 `javax.annotation:javax.annotation-api` 依赖。
+6. **`@PostConstruct` 方法不执行，而且不报错**：`@PostConstruct` 属于 `javax.annotation`，JDK 8 自带，JDK 11 起被移出 JDK。在 JDK 11+ 上运行时：
+   - 运行时找不到注解类，反射读注解时会直接忽略它，方法上就像没有这个注解；
+   - Spring 发现 classpath 中没有 `javax.annotation.Resource`，也不会注册 `CommonAnnotationBeanPostProcessor`。
+
+   所以 init 方法静默不执行（重新编译则会直接报编译错误）。解决：在 pom 中加依赖
+
+   ```xml
+   <dependency>
+       <groupId>javax.annotation</groupId>
+       <artifactId>javax.annotation-api</artifactId>
+       <version>1.3.2</version>
+   </dependency>
+   ```
+
+   或者不用注解，改用 `InitializingBean` / `init-method`，这两种不依赖 `javax.annotation`。
 7. `@EnableAspectJAutoProxy` 必须加在配置类上才生效。
 
 ---

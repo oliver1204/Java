@@ -9,7 +9,7 @@ public class BeanDefinition {
     private String scope;
     private Class clazz;
     //可以根据需求，进行扩展
-
+    // get/set 方法
     public String getScope() {
         return scope;
     }

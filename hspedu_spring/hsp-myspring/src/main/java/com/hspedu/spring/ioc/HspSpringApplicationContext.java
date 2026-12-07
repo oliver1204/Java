@@ -143,6 +143,7 @@ public class HspSpringApplicationContext {
                             if ("".equals(beanName)) {//如果没有写value
 
                                 //将该类的类名首字母小写作为beanName
+                                //commons-lang 的方法
                                 beanName = StringUtils.uncapitalize(className);
                             }
 

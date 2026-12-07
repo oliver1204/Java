@@ -37,7 +37,6 @@
 **容器预创建单例时调用的也是 `getBean` / `createBean`**，所以"创建"和"获取"走的是同一套流程。
 
 ### 1.2 手写版的实现流程
-
 ```
 new HspSpringApplicationContext(HspSpringConfig.class)
 │
@@ -76,7 +75,6 @@ getBean(name)
 | `beanPostProcessorList` | `List<BeanPostProcessor>` | 所有后置处理器 |
 
 ### 1.3 原生 Spring 的容器创建：`refresh()` 方法
-![img_2.png](img_2.png)
 以 `new ClassPathXmlApplicationContext("beans.xml")` 为例（Spring 5.3 源码方法名）。构造器的主要工作是记下配置文件路径，然后调用 `refresh()`。整个启动过程都在这个方法里：
 
 ```
@@ -332,6 +330,36 @@ for (BeanPostProcessor p : beanPostProcessorList) {
 - 返回 `null` 时沿用原对象。
 - 可以在处理器里按类型做定制处理：`if (bean instanceof Car) { ... }`。
 
+### 7.3 bean 没有初始化方法，后置处理器还会调用吗？
+
+**会**。后置处理器不是"挂"在初始化方法上的，而是写在 `createBean` 流程中的**固定位置**：
+
+```java
+// 1. Before：无条件执行，对每个 bean 都调用
+for (BeanPostProcessor p : beanPostProcessorList) {
+    Object current = p.postProcessBeforeInitialization(instance, beanName);
+    if (current != null) instance = current;
+}
+
+// 2. 初始化方法：有条件执行，只有实现了 InitializingBean 才调用
+if (instance instanceof InitializingBean) {
+    ((InitializingBean) instance).afterPropertiesSet();
+}
+
+// 3. After：无条件执行，对每个 bean 都调用
+for (BeanPostProcessor p : beanPostProcessorList) {
+    Object current = p.postProcessAfterInitialization(instance, beanName);
+    if (current != null) instance = current;
+}
+```
+
+- 只有第 2 步有 `if` 判断；第 1、3 步对每个 bean 都执行。
+- bean 没有初始化方法时，第 2 步被跳过，Before 和 After **紧挨着**执行。
+- "初始化前 / 后"指的是**流程中的位置**，不是"在初始化方法的前后各插一刀"。初始化这一步就算是空的，前后两个位置也还在。
+- 初始化方法不一定叫 `init`：`MonsterService`、`MonsterDao`、`Car` 的初始化方法是 `afterPropertiesSet()`（实现了 `InitializingBean`）。
+- 例子：`SmartDog` 没有初始化方法，但它的 AOP 代理正是在 After 中生成的。如果"没有初始化方法就不调用后置处理器"，`SmartDog` 就拿不到代理了。
+- 原生 Spring 也一样：`initializeBean()` 中依次是 Before（无条件）→ `invokeInitMethods()`（没有初始化方法就什么都不做）→ After（无条件）。
+
 ---
 
 ## 8. AOP 的实现：后置处理器 + 动态代理
@@ -442,9 +470,10 @@ for (Method m : SmartAnimalAspect.class.getDeclaredMethods()) {
 3. 写出 `createBean` 中一个 bean 经历的 5 个步骤，后置处理器 Before / After 分别在哪？
 4. 为什么说 `BeanPostProcessor` 已经是切面编程的思想？
 5. `createBean` 中调用后置处理器时，为什么要先判断返回值是否为 `null` 再替换 instance？多个后置处理器是怎样串起来的？
-6. 为什么 `getBean("smartDog")` 不能强转成 `SmartDog`？
-7. 如果要支持 `@Before` 注解里的切入点表达式，需要在哪个阶段解析？解析结果存在哪里？
-8. `refresh()` 中哪一步创建后置处理器、哪一步创建普通单例 bean？
-9. `BeanFactoryPostProcessor` 和 `BeanPostProcessor` 有什么区别？
-10. 原生 Spring 中 `getBean` 时单例和多例的处理有什么不同？三级缓存分别存什么？
-11. 写出原生 Spring `doCreateBean` 的主要步骤，AOP 代理在哪一步产生？
+6. 一个 bean 没有初始化方法，后置处理器的 Before / After 还会被调用吗？为什么？
+7. 为什么 `getBean("smartDog")` 不能强转成 `SmartDog`？
+8. 如果要支持 `@Before` 注解里的切入点表达式，需要在哪个阶段解析？解析结果存在哪里？
+9. `refresh()` 中哪一步创建后置处理器、哪一步创建普通单例 bean？
+10. `BeanFactoryPostProcessor` 和 `BeanPostProcessor` 有什么区别？
+11. 原生 Spring 中 `getBean` 时单例和多例的处理有什么不同？三级缓存分别存什么？
+12. 写出原生 Spring `doCreateBean` 的主要步骤，AOP 代理在哪一步产生？
