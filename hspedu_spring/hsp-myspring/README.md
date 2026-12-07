@@ -295,6 +295,66 @@ if (instance instanceof InitializingBean) {
 
 - 这里用的是**接口编程**：容器不关心具体类，只看它是否实现了约定接口。
 
+### 6.1 什么是接口编程
+
+**调用方只依赖接口，不依赖具体的实现类**：只知道"你能做什么"（接口里的方法），不关心"你是谁"（具体是哪个类）。
+
+手写 Spring 里有三处典型的接口编程：
+
+**① `InitializingBean`：容器不认识你的类，只认接口**
+
+- 容器写好时，`MonsterService`、`MonsterDao`、`Car` 甚至可能还不存在，但容器照样能调用它们的初始化方法。
+- 想让一个类有初始化方法，只要 `implements InitializingBean`，**容器代码一行都不用改**。
+- 反例：如果不用接口，容器就只能这样写：
+
+```java
+if (instance instanceof MonsterService) ((MonsterService) instance).init();
+else if (instance instanceof Car)       ((Car) instance).init();
+// 每加一个类，就要改一次容器代码
+```
+
+**② `BeanPostProcessor`：容器只管调用，不管具体做什么**
+
+```java
+private List<BeanPostProcessor> beanPostProcessorList = new ArrayList<>();
+
+for (BeanPostProcessor p : beanPostProcessorList) {
+    instance = p.postProcessAfterInitialization(instance, beanName);
+}
+```
+
+- 列表里放的可能是 `HspBeanPostProcessor`，也可能是以后写的日志处理器、权限处理器。容器只知道它们都是 `BeanPostProcessor`。
+- 加一个新的处理器，只要写一个实现类并加上 `@Component`，容器代码不用改。
+- 这就是"对扩展开放，对修改关闭"（开闭原则）。
+
+**③ `SmartAnimalable`：JDK 代理必须依赖接口**
+
+```java
+Proxy.newProxyInstance(loader, bean.getClass().getInterfaces(), handler);
+```
+
+- JDK 生成的代理类只实现了 `SmartAnimalable` 接口，和 `SmartDog` 是"兄弟"关系，不是父子关系。
+- 所以使用方必须面向接口：
+
+```java
+SmartAnimalable smartDog = (SmartAnimalable) ioc.getBean("smartDog");   // 正确
+SmartDog smartDog = (SmartDog) ioc.getBean("smartDog");                 // ClassCastException
+```
+
+- 使用方面向接口编程，容器才能在背后**悄悄把真实对象换成代理对象**，使用方的代码不用改。这正是 AOP 能做到"无侵入"的前提。
+
+### 6.2 小结
+
+| | 面向实现类 | 面向接口 |
+|---|---|---|
+| 调用方依赖 | 具体的类 | 接口 |
+| 新增一个实现 | 要改调用方代码 | 调用方不用改 |
+| 能否替换成代理 / 其他实现 | 不能 | 能 |
+| 项目中的例子 | — | `InitializingBean`、`BeanPostProcessor`、`SmartAnimalable` |
+
+- **接口是调用方和实现方之间的约定**。容器（调用方）按约定调用，业务类（实现方）按约定实现，双方可以独立变化。
+- 判断对象时用 `instance instanceof 接口`，判断 `Class` 时用 `接口.class.isAssignableFrom(clazz)`：问的都是"你有没有遵守这个约定"。
+
 ---
 
 ## 7. 后置处理器的实现：用返回值替换 bean
@@ -477,3 +537,4 @@ for (Method m : SmartAnimalAspect.class.getDeclaredMethods()) {
 10. `BeanFactoryPostProcessor` 和 `BeanPostProcessor` 有什么区别？
 11. 原生 Spring 中 `getBean` 时单例和多例的处理有什么不同？三级缓存分别存什么？
 12. 写出原生 Spring `doCreateBean` 的主要步骤，AOP 代理在哪一步产生？
+13. 什么是接口编程？手写 Spring 里哪几处用到了？如果不用接口，容器调用初始化方法的代码会变成什么样？
