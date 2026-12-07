@@ -1,62 +1,28 @@
-# hsp-spring 模块 知识点总结
+# 原生 Spring 容器的协作机制 知识点总结
 
-> 定位：用**原生 Spring 5.3.8 + Maven** 搭一个最小示例，把组件扫描、作用域、依赖注入、初始化方法、后置处理器、注解 AOP 放在**同一个容器里一起跑**，观察它们的协作效果。
+> 主线：Maven 中使用 Spring → 容器启动流程 → 注解靠**内置后置处理器**生效 → 初始化方法的三种方式和顺序 → **AOP 代理在后置处理器中产生** → 开启 AOP 的两种方式
 >
-> 本笔记只记录本模块特有的内容。各知识点的概念讲解见 `spring/Spring知识点总结.md`：
->
-> | 知识点 | 章节 |
-> |---|---|
-> | 作用域 `@Scope` | 4.3 |
-> | Bean 生命周期 | 4.4 |
-> | 后置处理器 `BeanPostProcessor` | 4.5 |
-> | 组件注解、组件扫描 | 6.1、6.2 |
-> | `@Autowired` vs `@Resource` | 6.3 |
-> | JDK 动态代理 | 8 |
-> | AOP 通知、切入点表达式、`@Pointcut`、`JoinPoint`、按接口获取代理对象 | 9 |
+> 基础概念（作用域、生命周期、组件注解、`@Autowired` vs `@Resource`、AOP 通知、切入点表达式等）见 `spring/Spring知识点总结.md`，这里不再重复。
 
 ---
 
 ## 目录
 
-1. [项目结构](#1-项目结构)
-2. [Maven 依赖](#2-maven-依赖)
-3. [beans.xml：Maven 项目的配置文件位置](#3-beansxmlmaven-项目的配置文件位置)
-4. [本模块的组件](#4-本模块的组件)
-5. [AppMain 与容器启动流程](#5-appmain-与容器启动流程)
-6. [运行时值得观察的现象](#6-运行时值得观察的现象)
-7. [易错点](#7-易错点)
-8. [自测题](#8-自测题)
+1. [Maven 项目中使用 Spring](#1-maven-项目中使用-spring)
+2. [容器启动的整体流程](#2-容器启动的整体流程)
+3. [注解是怎么生效的：内置后置处理器](#3-注解是怎么生效的内置后置处理器)
+4. [初始化方法：@PostConstruct 及执行顺序](#4-初始化方法postconstruct-及执行顺序)
+5. [AOP 代理是在后置处理器中产生的](#5-aop-代理是在后置处理器中产生的)
+6. [后置处理器的注册方式与执行顺序](#6-后置处理器的注册方式与执行顺序)
+7. [开启注解 AOP 的两种方式](#7-开启注解-aop-的两种方式)
+8. [易错点](#8-易错点)
+9. [自测题](#9-自测题)
 
 ---
 
-## 1. 项目结构
+## 1. Maven 项目中使用 Spring
 
-```
-hsp-spring
-├── pom.xml                                   // spring-context + spring-aspects
-└── src/main
-    ├── java/com/hspedu/spring
-    │   ├── AppMain.java                      // 测试入口
-    │   ├── component                         // IoC + 依赖注入
-    │   │   ├── UserAction.java               // 相当于 Controller
-    │   │   ├── UserService.java              // @Autowired UserDao + @PostConstruct
-    │   │   └── UserDao.java
-    │   ├── process
-    │   │   └── MyBeanPostProcessor.java      // 自定义后置处理器
-    │   └── aop
-    │       ├── SmartAnimalable.java          // 接口
-    │       ├── SmartDog.java                 // 目标对象
-    │       ├── SmartAnimalAspect.java        // 切面类（前置 / 返回 / 异常 / 最终通知）
-    │       └── Test.java                     // 演示 @EnableAspectJAutoProxy
-    └── resources
-        └── beans.xml                         // 容器配置
-```
-
----
-
-## 2. Maven 依赖
-
-和 `spring` 模块手动导 jar 包不同，这里用 Maven 管理依赖：
+### 1.1 依赖
 
 ```xml
 <dependency>
@@ -73,118 +39,237 @@ hsp-spring
 
 | 依赖 | 传递引入 / 提供的能力 |
 |---|---|
-| `spring-context` | 传递引入 `spring-core`、`spring-beans`、`spring-aop`、`spring-expression` |
-| `spring-aspects` | 传递引入 `aspectjweaver`，提供 `@Aspect`、`@Before`、`JoinPoint` 等 |
+| `spring-context` | 传递引入 `spring-core`、`spring-beans`、`spring-aop`、`spring-expression`，一个依赖就够用 IoC |
+| `spring-aspects` | 传递引入 `aspectjweaver`，提供 `@Aspect`、`@Before`、`JoinPoint` 等 AspectJ 注解 |
+
+### 1.2 配置文件要放在 `src/main/resources`
+
+```java
+ApplicationContext ioc = new ClassPathXmlApplicationContext("beans.xml");
+```
+
+| 项目类型 | 配置文件位置 |
+|---|---|
+| 普通 Java 项目 | `src` 下 |
+| Maven 项目 | `src/main/resources` 下 |
+
+- `ClassPathXmlApplicationContext` 从 **classpath** 找文件，`"beans.xml"` 指的是 classpath 根目录下的路径，不是源码路径。
+- Maven 编译时把 `src/main/java` 的 `.class` 和 `src/main/resources` 的资源一起放进 `target/classes`（classpath 根目录）。
+- 放在 `src/main/java` 下的 xml **默认不会被复制**，运行时报 `FileNotFoundException: class path resource [beans.xml] cannot be opened`。
 
 ---
 
-## 3. beans.xml：Maven 项目的配置文件位置
+## 2. 容器启动的整体流程
 
 ```xml
 <context:component-scan base-package="com.hspedu.spring.component"/>
 <context:component-scan base-package="com.hspedu.spring.aop"/>
-
-<!-- 启用基于注解方式的 AOP -->
 <aop:aspectj-autoproxy/>
-
-<!-- 配置后置处理器 -->
 <bean class="com.hspedu.spring.process.MyBeanPostProcessor" id="myBeanPostProcessor"/>
 ```
 
-| 项目类型 | `beans.xml` 位置 |
-|---|---|
-| 普通 Java 项目（`spring` 模块） | `src` 下 |
-| Maven 项目（本模块） | `src/main/resources` 下 |
+`new ClassPathXmlApplicationContext("beans.xml")` 时：
 
-原因：`new ClassPathXmlApplicationContext("beans.xml")` 是从 **classpath** 找文件，而不是从源码目录找。Maven 编译时只会把 `src/main/resources` 下的资源复制到 `target/classes`（classpath 根目录）；放在 `src/main/java` 下的 xml 默认不会被复制，运行时就找不到。
+```
+1. 解析 beans.xml
+2. 扫描指定包，把带组件注解的类封装成 BeanDefinition（此时还没创建对象）
+3. 优先创建所有 BeanPostProcessor
+     ├─ component-scan 自动注册的内置处理器（处理 @Autowired、@PostConstruct）
+     ├─ aop:aspectj-autoproxy 注册的 AOP 代理创建器
+     └─ 自定义的 MyBeanPostProcessor
+4. 创建所有非懒加载的单例 bean，每个 bean 走一遍生命周期：
+     构造 → 依赖注入 → Before → 初始化方法 → After → 放入单例池
+5. 容器启动完成；prototype 的 bean 在 getBean 时才创建
+```
 
-这三项配置在容器里各自注册了什么：
+要点：
 
-| 配置 | 额外注册的东西 |
-|---|---|
-| `<context:component-scan>` | 除了扫描到的 bean，还会注册处理 `@Autowired`、`@PostConstruct` 的内置后置处理器 |
-| `<aop:aspectj-autoproxy/>` | `AnnotationAwareAspectJAutoProxyCreator`，它本质也是一个 `BeanPostProcessor` |
-| `<bean class="...MyBeanPostProcessor">` | 自定义后置处理器，对所有 bean 生效 |
-
----
-
-## 4. 本模块的组件
-
-| 类 | 注解 | 演示什么 |
-|---|---|---|
-| `UserAction` | `@Component`，`@Scope("prototype")` 被注释 | 默认单例；打开注释后两次 getBean 得到不同对象 |
-| `UserDao` | `@Component` | 被注入的对象，`hi()` 打印 `UserDao-hi()---` |
-| `UserService` | `@Component`，字段 `@Autowired UserDao`，方法 `@PostConstruct init()` | 依赖注入 + 初始化方法 |
-| `MyBeanPostProcessor` | 无（`@Component` 被注释，改在 XML 注册） | Before / After 打印 beanName 和 bean 的运行类型 |
-| `SmartDog` | `@Component`，实现 `SmartAnimalable` | AOP 目标对象 |
-| `SmartAnimalAspect` | `@Component` + `@Aspect` | 对 `getSum` 配置前置、返回、异常、最终四种通知 |
-| `Test` | `@EnableAspectJAutoProxy` | 只是演示注解写法，并不生效（见易错点） |
+- **先登记、后创建**：扫描阶段只生成 `BeanDefinition`，对象在第 4 步才创建。
+- **后置处理器一定先于普通 bean 创建**，否则普通 bean 创建时就没有处理器可以调用。
 
 ---
 
-## 5. AppMain 与容器启动流程
+## 3. 注解是怎么生效的：内置后置处理器
 
 ```java
-ApplicationContext ioc = new ClassPathXmlApplicationContext("beans.xml");
+@Component
+public class UserService {
+    @Autowired
+    private UserDao userDao;          // 谁来注入？
 
-UserAction userAction  = (UserAction) ioc.getBean("userAction");
-UserAction userAction2 = (UserAction) ioc.getBean("userAction");   // 验证单例 / 多例
-
-UserService userService = (UserService) ioc.getBean("userService");
-userService.m1();                                                  // 验证依赖注入
-
-SmartAnimalable smartDog = ioc.getBean(SmartAnimalable.class);    // 按接口取代理对象
-smartDog.getSum(10, 2);                                            // 验证 AOP
+    @PostConstruct
+    public void init() {              // 谁来调用？
+        System.out.println("UserService-init()");
+    }
+}
 ```
 
-容器启动时发生了什么：
+注解本身只是标记，**真正干活的是后置处理器**。`<context:component-scan>` 除了扫描，还会自动注册这几个内置处理器：
 
-```
-ClassPathXmlApplicationContext("beans.xml")
-  ├─ 解析 beans.xml
-  ├─ component-scan：扫描两个包，把带组件注解的类注册成 BeanDefinition
-  ├─ 优先创建所有后置处理器（内置的 + AOP 代理创建器 + MyBeanPostProcessor）
-  └─ 创建所有单例 bean，每个 bean 走一遍：
-        构造 → 注入 → Before → 初始化 → After（smartDog 在这里变成代理）→ 放入单例池
-```
+| 内置处理器 | 处理的注解 | 生效时机 |
+|---|---|---|
+| `AutowiredAnnotationBeanPostProcessor` | `@Autowired`、`@Value` | 依赖注入阶段 |
+| `CommonAnnotationBeanPostProcessor` | `@Resource`、`@PostConstruct`、`@PreDestroy` | 注入阶段 / Before 阶段 / 销毁阶段 |
 
-预期输出要点：
+> 只写 `<context:annotation-config/>` 也会注册这些处理器，但它不扫描包。`component-scan` 包含了 `annotation-config` 的功能。
 
-- 每个 bean 都打印一对 `postProcessBeforeInitialization / postProcessAfterInitialization`；
-- `userService` 的 Before 和 After 之间打印 `UserService-init()`；
-- `userAction` 和 `userAction2` 是同一个对象；
-- `userService.m1()` 打印 `UserDao-hi()---`；
-- `getSum(10, 2)` 依次打印前置通知 → `SmartDog-getSum-res=12.0` → 返回通知 → 最终通知。
+这也解释了为什么容器的核心扩展点是 `BeanPostProcessor`：依赖注入、初始化注解、AOP 都是通过它"插"进 bean 的生命周期的。
 
 ---
 
-## 6. 运行时值得观察的现象
+## 4. 初始化方法：@PostConstruct 及执行顺序
 
-1. **同一个 bean 在 Before 和 After 中类型不同**
-   `smartDog` 在 `postProcessBeforeInitialization` 中打印的是 `SmartDog`，在 `postProcessAfterInitialization` 中打印的是 `com.sun.proxy.$ProxyXX`。
-   原因：AOP 代理创建器也是后置处理器，并且排在 `MyBeanPostProcessor` 前面执行，所以 `MyBeanPostProcessor` 的 After 拿到的已经是代理对象。
-   这说明 **AOP 就是在后置处理器的 After 阶段，把 bean 替换成了代理对象**，这也是 `hsp-myspring` 手写 AOP 的依据。
+### 4.1 三种指定方式
 
-2. **切面类自己也会经过后置处理器**
-   `smartAnimalAspect` 也是 bean，同样会打印 Before / After，但它不会被代理。
+```java
+// 方式 1：注解（JSR-250，javax.annotation）
+@PostConstruct
+public void init() { ... }
+
+// 方式 2：实现 Spring 接口
+public class UserService implements InitializingBean {
+    public void afterPropertiesSet() { ... }
+}
+```
+
+```xml
+<!-- 方式 3：XML 指定 -->
+<bean class="..." init-method="init"/>
+```
+
+对应的销毁方法：`@PreDestroy`、`DisposableBean.destroy()`、`destroy-method`。
+
+### 4.2 同时存在时的执行顺序
+
+```
+构造器 → 依赖注入
+  → postProcessBeforeInitialization（自定义处理器、CommonAnnotationBeanPostProcessor 等）
+       └─ @PostConstruct 方法在这里被 CommonAnnotationBeanPostProcessor 调用
+  → InitializingBean.afterPropertiesSet()
+  → init-method
+  → postProcessAfterInitialization
+```
+
+结论：**`@PostConstruct` → `afterPropertiesSet()` → `init-method`**。`@PostConstruct` 本质上是在"Before"阶段由一个后置处理器调用的。
 
 ---
 
-## 7. 易错点
+## 5. AOP 代理是在后置处理器中产生的
 
-1. **`beans.xml` 放错位置**：放在 `src/main/java` 下会报 `FileNotFoundException ... class path resource [beans.xml]`。
-2. **后置处理器重复注册**：XML 配了 `<bean>`，又在类上加 `@Component`（并且 `process` 包被扫描）时，会注册两个后置处理器，每个 bean 被处理两次。本模块只在 XML 中注册，所以 `@Component` 是注释掉的。目前 `process` 包不在扫描范围内，就算打开 `@Component` 也不会生效。
-3. **`@EnableAspectJAutoProxy` 加在普通类上不起作用**：`Test` 没有 `@Configuration`，也没有被注册成 bean，这个注解只是演示写法。本模块真正开启 AOP 的是 XML 中的 `<aop:aspectj-autoproxy/>`。
-4. **`@PostConstruct` 与 JDK 版本**：`javax.annotation.PostConstruct` 在 JDK 8 自带；JDK 11 起被移除，需要在 pom 中加 `javax.annotation:javax.annotation-api` 依赖，否则编译不通过。
-5. **同一个切入点表达式写了 4 次**：可以用 `@Pointcut` 抽出来复用。
+### 5.1 用后置处理器观察 bean 的类型
+
+```java
+public class MyBeanPostProcessor implements BeanPostProcessor {
+    public Object postProcessBeforeInitialization(Object bean, String beanName) {
+        System.out.println("postProcessBeforeInitialization 被 调 用 " + beanName + " bean= " + bean.getClass());
+        return bean;
+    }
+    public Object postProcessAfterInitialization(Object bean, String beanName) {
+        System.out.println("postProcessAfterInitialization 被 调 用 " + beanName + " bean= " + bean.getClass());
+        return bean;
+    }
+}
+```
+
+被切面切到的 `smartDog`：
+
+```
+postProcessBeforeInitialization 被 调 用 smartDog bean= class com.hspedu.spring.aop.SmartDog
+postProcessAfterInitialization  被 调 用 smartDog bean= class com.sun.proxy.$ProxyXX
+```
+
+### 5.2 原因
+
+- `<aop:aspectj-autoproxy/>` 注册了 `AnnotationAwareAspectJAutoProxyCreator`，它**本身就是一个 `BeanPostProcessor`**。
+- 它在 `postProcessAfterInitialization` 中判断当前 bean 是否被某个切面的切入点匹配：匹配就**返回代理对象**替换原 bean，不匹配就原样返回。
+- 它的执行顺序排在 `MyBeanPostProcessor` 前面（见第 6 节），所以 `MyBeanPostProcessor` 的 After 拿到的已经是代理对象。
+- 容器单例池里存的是代理对象，所以要按接口取：
+
+```java
+SmartAnimalable smartDog = ioc.getBean(SmartAnimalable.class);   // 正确
+SmartDog smartDog = ioc.getBean(SmartDog.class);                 // NoSuchBeanDefinitionException
+```
+
+### 5.3 为什么放在 After 而不是 Before
+
+- After 时 bean 已经完成**依赖注入和初始化**，代理包装的是一个完整可用的对象。
+- 如果在 Before 就换成代理，后面的初始化方法会作用在代理对象上，而 JDK 代理只实现了业务接口，`InitializingBean` 之类的判断会失效。
+
+> 结论：**AOP = 后置处理器 + 动态代理**。手写 Spring 时也是照这个思路，在自己的后置处理器 After 中返回代理对象（见 `hsp-myspring` 笔记）。
 
 ---
 
-## 8. 自测题
+## 6. 后置处理器的注册方式与执行顺序
 
-1. Maven 项目中 `beans.xml` 为什么要放在 `src/main/resources`？
-2. `<context:component-scan>` 和 `<aop:aspectj-autoproxy/>` 除了表面功能，还向容器注册了什么？
-3. 为什么 `MyBeanPostProcessor` 的 After 打印出的 `smartDog` 类型是 `$ProxyXX`？
-4. 如果把 `MyBeanPostProcessor` 上的 `@Component` 打开，同时把 `com.hspedu.spring.process` 加入扫描，会发生什么？
-5. `Test` 类上的 `@EnableAspectJAutoProxy` 为什么不生效？要怎么改才生效？
-6. `getSum(10, 2)` 正常执行时，四种通知的打印顺序是什么？
+### 6.1 两种注册方式（二选一）
+
+```xml
+<!-- 方式 1：XML 配置成普通 bean -->
+<bean class="com.hspedu.spring.process.MyBeanPostProcessor" id="myBeanPostProcessor"/>
+```
+
+```java
+// 方式 2：加组件注解，并保证所在包被扫描
+@Component
+public class MyBeanPostProcessor implements BeanPostProcessor { ... }
+```
+
+两种方式都用会注册**两个**处理器，每个 bean 被处理两次。
+
+### 6.2 多个后置处理器的执行顺序
+
+| 优先级 | 处理器类型 |
+|---|---|
+| 1 | 实现 `PriorityOrdered` 的 |
+| 2 | 实现 `Ordered` 的（`getOrder()` 值越小越先） |
+| 3 | 都没实现的（按注册顺序），如 `MyBeanPostProcessor` |
+
+AOP 代理创建器实现了 `Ordered`，并且被设置为最高优先级，所以排在普通自定义处理器前面。
+
+---
+
+## 7. 开启注解 AOP 的两种方式
+
+```xml
+<!-- 方式 1：XML -->
+<aop:aspectj-autoproxy/>
+```
+
+```java
+// 方式 2：注解，必须加在配置类上
+@Configuration
+@ComponentScan("com.hspedu.spring.aop")
+@EnableAspectJAutoProxy
+public class AopConfig { }
+
+ApplicationContext ioc = new AnnotationConfigApplicationContext(AopConfig.class);
+```
+
+- 两种方式效果相同，都是注册 `AnnotationAwareAspectJAutoProxyCreator`。
+- `@EnableAspectJAutoProxy` 加在一个**普通类**上不会生效：这个类必须是被容器加载的配置类。项目中 `Test` 类只加了这一个注解，没有 `@Configuration`，也没有被注册成 bean，所以只是演示写法。
+- 强制使用 CGLIB：`<aop:aspectj-autoproxy proxy-target-class="true"/>` 或 `@EnableAspectJAutoProxy(proxyTargetClass = true)`，这时可以按实现类 `SmartDog.class` 获取。
+
+---
+
+## 8. 易错点
+
+1. Maven 项目的 `beans.xml` 放在 `src/main/java` 下，运行时找不到。
+2. 切面类只加 `@Aspect` 不加 `@Component`，切面不进容器，不生效。
+3. 有切面类、但没有开启 AOP（缺 `<aop:aspectj-autoproxy/>`），不会生成代理。
+4. 后置处理器既在 XML 注册又加 `@Component` 并被扫描，会被注册两次。
+5. 后置处理器的方法返回 `null`：Spring 5.3 会沿用原 bean，但规范写法是 `return bean`。
+6. `@PostConstruct` 属于 `javax.annotation`：JDK 8 自带；JDK 11 起被移除，需要加 `javax.annotation:javax.annotation-api` 依赖。
+7. `@EnableAspectJAutoProxy` 必须加在配置类上才生效。
+
+---
+
+## 9. 自测题
+
+1. Maven 项目中 `ClassPathXmlApplicationContext("beans.xml")` 是到哪个目录找文件的？
+2. 为什么后置处理器必须先于普通 bean 创建？
+3. `@Autowired` 和 `@PostConstruct` 分别由哪个内置后置处理器处理？是谁把它们注册进容器的？
+4. `@PostConstruct`、`afterPropertiesSet()`、`init-method` 同时存在时的执行顺序？
+5. 为什么自定义后置处理器的 After 中，`smartDog` 的类型已经是 `$ProxyXX`？
+6. AOP 代理为什么在 After 而不是 Before 中创建？
+7. 多个后置处理器的执行顺序由什么决定？
+8. `@EnableAspectJAutoProxy` 要怎么用才能生效？怎样强制使用 CGLIB 代理？

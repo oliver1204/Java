@@ -8,31 +8,21 @@
 
 ## 目录
 
-1. [模块简介](#1-模块简介)
-2. [整体架构与执行流程](#2-整体架构与执行流程)
-3. [阶段 1：自定义注解 + 配置类](#3-阶段-1自定义注解--配置类)
-4. [阶段 2：扫描包，封装 BeanDefinition](#4-阶段-2扫描包封装-beandefinition)
-5. [阶段 3：单例池与 getBean（singleton / prototype）](#5-阶段-3单例池与-getbeansingleton--prototype)
-6. [阶段 4：依赖注入 @Autowired](#6-阶段-4依赖注入-autowired)
-7. [阶段 5：初始化方法 InitializingBean](#7-阶段-5初始化方法-initializingbean)
-8. [阶段 6：后置处理器 BeanPostProcessor](#8-阶段-6后置处理器-beanpostprocessor)
-9. [阶段 7：AOP —— 在后置处理器 After 中返回代理对象](#9-阶段-7aop--在后置处理器-after-中返回代理对象)
-10. [手写版与原生 Spring 的差异](#10-手写版与原生-spring-的差异)
-11. [易错点 & 可改进的地方](#11-易错点--可改进的地方)
-12. [自测题](#12-自测题)
-13. [附：文件对照表](#附文件对照表)
+1. [IoC 容器的整体结构与执行流程](#1-ioc-容器的整体结构与执行流程)
+2. [自定义注解：用注解 + 反射代替 XML](#2-自定义注解用注解--反射代替-xml)
+3. [BeanDefinition：先登记 bean 信息，再创建对象](#3-beandefinition先登记-bean-信息再创建对象)
+4. [单例池与作用域的实现](#4-单例池与作用域的实现)
+5. [依赖注入的实现：反射给字段赋值](#5-依赖注入的实现反射给字段赋值)
+6. [初始化方法的实现：接口编程](#6-初始化方法的实现接口编程)
+7. [后置处理器的实现：用返回值替换 bean](#7-后置处理器的实现用返回值替换-bean)
+8. [AOP 的实现：后置处理器 + 动态代理](#8-aop-的实现后置处理器--动态代理)
+9. [手写版与原生 Spring 的差异](#9-手写版与原生-spring-的差异)
+10. [易错点 & 可改进的地方](#10-易错点--可改进的地方)
+11. [自测题](#11-自测题)
 
 ---
 
-## 1. 模块简介
-
-- 不依赖 Spring，只引入 `commons-lang`（用 `StringUtils.uncapitalize` 生成默认 beanName）。
-- 用自定义注解 + 反射，实现一个最小的 IoC 容器：扫描、单例 / 多例、依赖注入、初始化方法、后置处理器，最后在后置处理器里用 JDK 动态代理实现 AOP。
-- 测试入口 `AppMain`：`monsterService.m1()` 验证依赖注入，`smartDog.getSum / getSub` 验证 AOP。
-
----
-
-## 2. 整体架构与执行流程
+## 1. IoC 容器的整体结构与执行流程
 
 ```
 new HspSpringApplicationContext(HspSpringConfig.class)
@@ -73,7 +63,7 @@ getBean(name)
 
 ---
 
-## 3. 阶段 1：自定义注解 + 配置类
+## 2. 自定义注解：用注解 + 反射代替 XML
 
 所有注解都要 `@Retention(RetentionPolicy.RUNTIME)`，否则运行时反射读不到。
 
@@ -95,9 +85,9 @@ public class HspSpringConfig { }
 
 ---
 
-## 4. 阶段 2：扫描包，封装 BeanDefinition
+## 3. BeanDefinition：先登记 bean 信息，再创建对象
 
-### 4.1 为什么要有 BeanDefinition
+### 3.1 为什么要有 BeanDefinition
 
 扫描时**不直接创建对象**，而是先把 bean 的信息记下来。因为：
 
@@ -111,7 +101,7 @@ public class BeanDefinition {
 }
 ```
 
-### 4.2 扫描步骤
+### 3.2 扫描步骤
 
 读 `@ComponentScan` → 包名 `.` 换 `/` → `classLoader.getResource` 得到目录 → 遍历 `.class` 拼全类名 → `loadClass` 判断 `@Component`，以及 beanName 的默认规则（类名首字母小写），都和 `spring` 模块的注解版容器相同，见 `spring/Spring知识点总结.md` 7.2 节。
 
@@ -128,7 +118,7 @@ if (clazz.isAnnotationPresent(Scope.class)) {
 beanDefinitionMap.put(beanName, beanDefinition);
 ```
 
-### 4.3 后置处理器在扫描时就单独处理
+### 3.3 后置处理器在扫描时就单独处理
 
 ```java
 if (BeanPostProcessor.class.isAssignableFrom(clazz)) {
@@ -141,7 +131,7 @@ if (BeanPostProcessor.class.isAssignableFrom(clazz)) {
 
 ---
 
-## 5. 阶段 3：单例池与 getBean（singleton / prototype）
+## 4. 单例池与作用域的实现
 
 | scope | 什么时候创建 | `getBean` 行为 | 结果 |
 |---|---|---|---|
@@ -152,7 +142,7 @@ if (BeanPostProcessor.class.isAssignableFrom(clazz)) {
 
 ---
 
-## 6. 阶段 4：依赖注入 @Autowired
+## 5. 依赖注入的实现：反射给字段赋值
 
 ```java
 for (Field declaredField : clazz.getDeclaredFields()) {
@@ -170,7 +160,7 @@ for (Field declaredField : clazz.getDeclaredFields()) {
 
 ---
 
-## 7. 阶段 5：初始化方法 InitializingBean
+## 6. 初始化方法的实现：接口编程
 
 ```java
 public interface InitializingBean {
@@ -187,9 +177,9 @@ if (instance instanceof InitializingBean) {
 
 ---
 
-## 8. 阶段 6：后置处理器 BeanPostProcessor
+## 7. 后置处理器的实现：用返回值替换 bean
 
-### 8.1 接口
+### 7.1 接口
 
 ```java
 public interface BeanPostProcessor {
@@ -200,7 +190,7 @@ public interface BeanPostProcessor {
 
 - 用 `default` 方法，实现类可以只重写需要的那一个。
 
-### 8.2 在 createBean 中的调用位置
+### 7.2 在 createBean 中的调用位置
 
 ```
 反射创建 → 依赖注入 → 【Before】 → 初始化方法 → 【After】 → 返回
@@ -222,13 +212,13 @@ for (BeanPostProcessor p : beanPostProcessorList) {
 
 ---
 
-## 9. 阶段 7：AOP —— 在后置处理器 After 中返回代理对象
+## 8. AOP 的实现：后置处理器 + 动态代理
 
-### 9.1 核心思想
+### 8.1 核心思想
 
 > **AOP = 后置处理器 + 动态代理**。在 `postProcessAfterInitialization` 中，如果 bean 需要被增强，就返回它的 **JDK 动态代理对象**；容器放进单例池的就是代理对象，用户 `getBean` 拿到的也是代理对象。
 
-### 9.2 当前实现（"先死后活"版）
+### 8.2 当前实现（"先死后活"版）
 
 ```java
 @Override
@@ -255,7 +245,7 @@ public Object postProcessAfterInitialization(Object bean, String beanName) {
 
 运行效果：`getSum(10, 2)` 前后打印"前置通知.. / 返回通知.."，`getSub(10, 2)` 不被增强。
 
-### 9.3 切面类
+### 8.3 切面类
 
 ```java
 @Aspect
@@ -271,7 +261,7 @@ public class SmartAnimalAspect {
 
 目前注解上的 `value` 只是"摆设"，后置处理器里直接写死调用静态方法。
 
-### 9.4 "后活"的方向：用注解驱动（`HspTest` 演示的思路）
+### 8.4 "后活"的方向：用注解驱动（`HspTest` 演示的思路）
 
 ```java
 for (Method m : SmartAnimalAspect.class.getDeclaredMethods()) {
@@ -293,7 +283,7 @@ for (Method m : SmartAnimalAspect.class.getDeclaredMethods()) {
 
 ---
 
-## 10. 手写版与原生 Spring 的差异
+## 9. 手写版与原生 Spring 的差异
 
 只列手写版做了简化或没做的地方：
 
@@ -310,7 +300,7 @@ for (Method m : SmartAnimalAspect.class.getDeclaredMethods()) {
 
 ---
 
-## 11. 易错点 & 可改进的地方
+## 10. 易错点 & 可改进的地方
 
 1. **AOP 后 getBean 拿到的是代理对象**，只能强转成**接口** `SmartAnimalable`，强转成 `SmartDog` 会 `ClassCastException`。
 2. **类名截取只适配 Windows**：`fileAbsolutePath.lastIndexOf("\\")` 在 macOS / Linux 路径分隔符是 `/`，截出来的 className 会是整段路径，导致 `loadClass` 失败。改成 `f.getName()` 再去掉 `.class`，或用 `File.separator`。
@@ -323,31 +313,12 @@ for (Method m : SmartAnimalAspect.class.getDeclaredMethods()) {
 
 ---
 
-## 12. 自测题
+## 11. 自测题
 
 1. `beanDefinitionMap` 和 `singletonObjects` 分别存什么？为什么不在扫描时直接创建对象？
 2. 判断一个 `Class` 是否实现了某接口，为什么用 `isAssignableFrom` 而不是 `instanceof`？
 3. 写出 `createBean` 中一个 bean 经历的 5 个步骤，后置处理器 Before / After 分别在哪？
 4. 为什么说 `BeanPostProcessor` 已经是切面编程的思想？
-5. AOP 为什么放在 `postProcessAfterInitialization` 而不是 Before？（提示：要代理的是已经完成注入和初始化的完整对象；且如果在 Before 中换成代理，初始化方法的 `instanceof InitializingBean` 判断会作用在代理上）
+5. `createBean` 中调用后置处理器时，为什么要先判断返回值是否为 `null` 再替换 instance？多个后置处理器是怎样串起来的？
 6. 为什么 `getBean("smartDog")` 不能强转成 `SmartDog`？
 7. 如果要支持 `@Before` 注解里的切入点表达式，需要在哪个阶段解析？解析结果存在哪里？
-
----
-
-## 附：文件对照表
-
-| 文件 | 说明 |
-|---|---|
-| `src/main/java/com/hspedu/spring/ioc/HspSpringApplicationContext.java` | 容器核心：扫描、createBean、getBean |
-| `src/main/java/com/hspedu/spring/ioc/BeanDefinition.java` | bean 定义信息 |
-| `src/main/java/com/hspedu/spring/ioc/HspSpringConfig.java` | 配置类，`@ComponentScan` |
-| `src/main/java/com/hspedu/spring/annotation/*` | `@Component @ComponentScan @Scope @Autowired @Aspect @Before @After @AfterReturning` |
-| `src/main/java/com/hspedu/spring/processor/BeanPostProcessor.java` | 后置处理器接口 |
-| `src/main/java/com/hspedu/spring/processor/InitializingBean.java` | 初始化接口 |
-| `src/main/java/com/hspedu/spring/component/HspBeanPostProcessor.java` | 自定义后置处理器 + AOP 代理 |
-| `src/main/java/com/hspedu/spring/component/SmartAnimalAspect.java` | 切面类 |
-| `src/main/java/com/hspedu/spring/component/MonsterService.java` / `MonsterDao.java` | 演示依赖注入、prototype、初始化 |
-| `src/main/java/com/hspedu/spring/component/SmartDog.java` / `SmartAnimalable.java` | AOP 目标对象 + 接口 |
-| `src/main/java/com/hspedu/spring/AppMain.java` | 测试入口 |
-| `src/main/java/com/hspedu/spring/HspTest.java` | 反射读取切面注解的演示 |
