@@ -257,9 +257,9 @@ public void setKey(String key) { this.key = key; }
 ```
 1. 构造器（反射创建对象）
 2. setter（属性注入）
-3. [后置处理器] postProcessBeforeInitialization()
+3. [后置处理器] BeanPostProcessor.postProcessBeforeInitialization()  ← 前置
 4. init-method（初始化方法，方法名自定义）
-5. [后置处理器] postProcessAfterInitialization()
+5. [后置处理器] BeanPostProcessor.postProcessAfterInitialization()  ← 后置
 6. 使用 bean
 7. 容器关闭时 → destroy-method（销毁方法，方法名自定义）
 ```
@@ -285,6 +285,21 @@ public class MyBeanPostProcessor implements BeanPostProcessor {
 - 在 XML 中配置成一个普通 bean 即可生效。
 - 会作用于**该容器中所有的 bean** → 对多个对象统一处理，这就是**切面编程**思想的雏形。
 - 示例：`if (bean instanceof House)` 统一把名字改成“上海豪宅~”。
+
+BeanPostProcessor 是 Spring 提供的一个扩展接口。它会作用于容器中的所有 bean，在每个 bean 初始化方法前后各执行一次你写的逻辑。
+```java
+public interface BeanPostProcessor {
+    // 初始化方法（init-method / @PostConstruct / afterPropertiesSet）之前调用
+    default Object postProcessBeforeInitialization(Object bean, String beanName) throws BeansException {
+      return bean;
+    }
+    // 初始化方法之后调用
+    default Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
+      return bean;
+    }
+}
+```
+两个方法都要返回一个对象，容器最终保存的就是这个返回值。所以你可以直接返回原 bean，也可以返回包装过的对象（比如代理对象）。
 
 ---
 

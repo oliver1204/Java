@@ -11,6 +11,15 @@
     1. 如果我们是普通的java项目, beans.xml 放在src下
     2. 如果我们是java maven 项目, beans.xml 放在 src/main/resources
     -->
+
+    <!--
+    核心原因：ClassPathXmlApplicationContext("beans.xml") 是从 classpath 里找文件，
+    而 Maven 项目中只有 src/main/resources 下的文件会被放进 classpath。
+    1. Spring 从 classpath 找配置文件
+    ApplicationContext ioc = new ClassPathXmlApplicationContext("beans.xml");
+    这里的 "beans.xml" 不是磁盘上的源码路径，而是 classpath 根目录下的路径。
+    Spring 实际上是从编译输出目录（以及 jar 包）里找这个文件。
+    -->
     <context:component-scan base-package="com.hspedu.spring.component"/>
     <context:component-scan base-package="com.hspedu.spring.aop"/>
 

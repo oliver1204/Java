@@ -19,7 +19,7 @@ public class TestVehicle {
     @Test
     public void proxyRun() {
         //创建Ship对象
-        Vehicle vehicle = new Car();
+          Vehicle vehicle = new Ship();
 
         //创建VehicleProxyProvider对象, 并且我们传入的要代理的对象
         VehicleProxyProvider vehicleProxyProvider =
@@ -40,6 +40,7 @@ public class TestVehicle {
         //如何体现动态 [1. 被代理的对象 2. 方法]
         //proxy.run();
         String result = proxy.fly(10000);
+        proxy.run();
         System.out.println("result=" + result);
     }
 }
