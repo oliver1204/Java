@@ -47,15 +47,17 @@
     </filter-mapping>
 
     <!--配置前端控制器/中央控制器/分发控制器
+    <servlet> 只是声明一个 Servlet（名字 + 类）。
     1.用户的请求都会经过它的处理
+    2. <servlet-name>：给这个 Servlet 起个名字，用来和下面的 <servlet-mapping> 对应。名字可以自己定。
+    它还会影响 Spring 默认去哪里找配置文件。
+    如果没有写 contextConfigLocation，Spring 默认加载 /WEB-INF/springDispatcherServlet-servlet.xml，
+    也就是 /WEB-INF/<servlet-name>-servlet.xml。
     -->
     <servlet>
-        <servlet-name>springDispatcherServlet</servlet-name>
+        <servlet-name>springDispatcherServlet</servlet-name>  <!-- ① 起名字 -->
         <servlet-class>org.springframework.web.servlet.DispatcherServlet</servlet-class>
-        <!--老师解读
-        1. 如果我们没有配置 contextConfigLocation
-        2. 默认按照这样的位置去定位spring配置文件 /WEB-INF/springDispatcherServlet-servlet.xml
-        -->
+
         <!--配置属性 contextConfigLocation, 指定DispatcherServlet 去操作的spring配置文件-->
         <!--<init-param>-->
         <!--    <param-name>contextConfigLocation</param-name>-->
@@ -64,12 +66,21 @@
         <!--在web项目启动时，就自动的加载DispatcherServlet-->
         <load-on-startup>1</load-on-startup>
     </servlet>
+    <!--
+    servlet-mapping：告诉 Tomcat 哪些请求 URL 交给哪个 Servlet 处理。
+    缺了 mapping，这个 Servlet 虽然被创建了，也不会收到任何请求。
+    -->
     <servlet-mapping>
-        <servlet-name>springDispatcherServlet</servlet-name>
+        <servlet-name>springDispatcherServlet</servlet-name> <!-- ② 用名字找到上面的 Servlet -->
         <!--老师说明
         1. 这里我们配置的url-pattern是 / ,表示用户的请求都经过 DispatcherServlet
         2. 这样配置也这次rest 风格的url请求
         -->
-        <url-pattern>/</url-pattern>
+        <!--
+        url-pattern 写 / 和 /* 的区别：
+        - /：会替换 Tomcat 的默认 Servlet，但不拦截 .jsp，一般用这个
+        - /*：连 .jsp 也会拦截，容易导致视图转发时出问题
+        -->
+        <url-pattern>/</url-pattern>    <!-- ③ 匹配哪些请求 -->
     </servlet-mapping>
 </web-app>
