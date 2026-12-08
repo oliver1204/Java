@@ -26,7 +26,7 @@
 
 ### 1.1 总览
 
-![img_1.png](img_1.png)
+![img.png](img.png)
 
 不管是原生 Spring 还是手写版，从创建容器到 `getBean` 拿到对象，都分三步：
 

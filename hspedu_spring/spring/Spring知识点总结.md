@@ -803,6 +803,15 @@ public class MonsterDao {
 }
 ```
 
+**为什么 `jdbcTemplate` 要靠注入，而不是自己 `new`？**
+
+- **不注入就是 `null`**：`save()` 靠 `jdbcTemplate.update(...)` 执行 SQL，字段没被赋值，一调用就抛 `NullPointerException`。
+- **`JdbcTemplate` 依赖数据源**：它本身连不上数据库，要有配置好驱动、url、账号密码的 `DataSource`（见 11.1）。自己 `new JdbcTemplate()` 就得在每个 DAO 里再建一个数据源，配置分散、多个连接池浪费资源，还用不上 Spring 的声明式事务（事务要求操作用的是容器里同一个 `DataSource`）。
+- **IoC / DI 的体现**：容器里只有一个配置好的 `jdbcTemplate` bean，所有 DAO 共用它。DAO 只管写 SQL，不关心连接从哪来。
+- **`@Resource` 的查找顺序**：先按名称找（字段名 `jdbcTemplate` → id 为 `jdbcTemplate` 的 bean），找不到再按类型找 `JdbcTemplate`（与 `@Autowired` 的对比见 6.3）。
+
+> ⚠️ 注入只对容器管理的对象生效：`MonsterDao` 要加 `@Repository` 并配置组件扫描（或在 XML 里配成 `<bean>`），并且要通过 `ioc.getBean(MonsterDao.class)` 获取。自己 `new MonsterDao()` 得到的对象不在容器里，`jdbcTemplate` 仍然是 `null`。
+
 ---
 
 ## 12. 声明式事务
