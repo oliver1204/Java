@@ -448,6 +448,24 @@ public class UserService {
 | 默认策略 | 先 **byType**；同类型有多个时，再用**属性名**作为 id 查找，找不到抛异常 | 先 **byName**（属性名），匹配不上再 **byType**，都不成功报错 |
 | 指定 id | `@Autowired` + `@Qualifier(value = "userService02")`，两个都要写 | `@Resource(name = "userService")` |
 | 指定类型 | — | `@Resource(type = UserService.class)`，要求该类型只有一个 bean |
+| 允许注入失败 | `@Autowired(required = false)` | 不支持 |
+| 可用位置 | 字段、setter、构造器、普通方法、参数 | 字段、setter 方法（**不能用在构造器上**） |
+
+#### `@Resource` 补充
+
+- **来源**：属于 Java 规范 JSR-250，全名 `javax.annotation.Resource`，由 Spring 的 `CommonAnnotationBeanPostProcessor` 解析（开启组件扫描后自动注册）。
+- **javax → jakarta**：JDK 11 之后 `javax.annotation` 从 JDK 中移除，需要单独引入依赖；Spring 6 / Spring Boot 3 改用 `jakarta.annotation.Resource`。
+- **装配规则细分**：
+
+| 写法 | 装配策略 |
+|---|---|
+| `@Resource`（不指定属性） | 先按**名称**（字段名）找 bean；找不到再按**类型**找 |
+| `@Resource(name = "xxx")` | 只按名称找，找不到直接报 `NoSuchBeanDefinitionException`，**不会退回按类型找** |
+| `@Resource(type = Xxx.class)` | 按类型找，要求该类型只有一个 bean |
+| `@Resource(name = "xxx", type = Xxx.class)` | 名称和类型都要匹配 |
+
+- **示例**（`GoodsService`）：`@Resource private GoodsDao goodsDao;` 会先找 id 为 `goodsDao` 的 bean（`@Repository` 默认 id 是类名首字母小写），所以能直接找到；即使把字段改名为 `dao`，也会退回按类型找到唯一的 `GoodsDao`。
+- **易错**：按类型找时，如果同类型 bean 有多个且名称匹配不上，会抛 `NoUniqueBeanDefinitionException`，这时用 `name` 明确指定。
 
 ### 6.4 泛型依赖注入
 
