@@ -44,7 +44,7 @@ for (Dog dog : arrayList) {              // 直接取出 Dog 类型，不用转�
 }
 ```
 
-**老师解读**
+**解读**
 
 1. `ArrayList<Dog>` 表示存放到 `ArrayList` 集合中的元素是 `Dog` 类型；
 2. 如果编译器发现添加的类型不满足要求，就会报错；
@@ -86,7 +86,7 @@ class Person<E> {
     }
 }
 
-Person<String> person = new Person<String>("韩顺平教育");
+Person<String> person = new Person<String>("韩梅梅教育");
 person.show();   // class java.lang.String
 Person<Integer> person2 = new Person<Integer>(100);
 person2.show();  // class java.lang.Integer
@@ -235,7 +235,7 @@ public class MyDate implements Comparable<MyDate> {
 
 **要点**
 
-1. 使用 `Comparator<Employee>` 后，`compare` 的参数直接就是 `Employee`，不需要强转（老师代码里的 `instanceof` 校验在使用泛型后其实已经多余，用于说明传统写法）；
+1. 使用 `Comparator<Employee>` 后，`compare` 的参数直接就是 `Employee`，不需要强转（源码里的 `instanceof` 校验在使用泛型后其实已经多余，用于说明传统写法）；
 2. `String` 的 `compareTo` 可以直接用于比较 name；
 3. 把日期比较封装到 `MyDate.compareTo` 中，体现封装的好处。
 

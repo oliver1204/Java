@@ -395,7 +395,7 @@ private static class Node<E> {
 }
 ```
 
-**模拟双向链表**（`LinkedList01.java`）：创建 `jack`、`tom`、`老韩` 三个结点，手动设置 `next`/`pre` 连成链表，用 `first`/`last` 分别从头到尾、从尾到头遍历；再在 `tom` 和 `老韩` 之间插入 `smith`，只需修改 4 个指针：
+**模拟双向链表**（`LinkedList01.java`）：创建 `jack`、`tom`、`老王` 三个结点，手动设置 `next`/`pre` 连成链表，用 `first`/`last` 分别从头到尾、从尾到头遍历；再在 `tom` 和 `老王` 之间插入 `smith`，只需修改 4 个指针：
 
 ```java
 smith.next = hsp;
@@ -784,7 +784,7 @@ static class Entry<K,V> extends HashMap.Node<K,V> {
 ### 10.1 特点与 Comparator 排序
 
 1. `TreeSet` 底层是 `TreeMap`，元素放在 `TreeMap` 的 key 上（value 是 `PRESENT`）。
-2. 使用**无参构造器**时，按元素的自然顺序排序（元素需实现 `Comparable`，如 `String` 按字典序）。老师注释中说“仍然是无序的”，指的是并非按添加顺序。
+2. 使用**无参构造器**时，按元素的自然顺序排序（元素需实现 `Comparable`，如 `String` 按字典序）。源码注释中说“仍然是无序的”，指的是并非按添加顺序。
 3. 使用 `TreeSet` 提供的构造器，可以传入一个比较器（`Comparator` 匿名内部类）并指定排序规则。
 
 ```java
@@ -847,7 +847,7 @@ if (cpr != null) {          // cpr 就是我们传入的匿名内部类对象
 
 ```java
 Map map = new HashMap();
-map.put("no1", "韩顺平");
+map.put("no1", "韩梅梅");
 map.put("no2", "张无忌");
 map.put("no1", "张三丰");    // 相同的 key → 替换 value
 map.put("no3", "张三丰");    // value 可以重复
@@ -1085,12 +1085,12 @@ treeMap.put("jack", "杰克");
 treeMap.put("tom", "汤姆");
 treeMap.put("kristina", "克瑞斯提诺");
 treeMap.put("smith", "斯密斯");
-treeMap.put("hsp", "韩顺平");   // 长度与 "tom" 相同，key 加入不了
+treeMap.put("hsp", "韩梅梅");   // 长度与 "tom" 相同，key 加入不了
 System.out.println(treeMap);
-// {kristina=克瑞斯提诺, smith=斯密斯, jack=杰克, tom=韩顺平}
+// {kristina=克瑞斯提诺, smith=斯密斯, jack=杰克, tom=韩梅梅}
 ```
 
-**易错点**：`"hsp"` 这个 key 没有加入，但源码中 `return t.setValue(value);` 会把已有 key `"tom"` 的 **value 替换成 `"韩顺平"`**。
+**易错点**：`"hsp"` 这个 key 没有加入，但源码中 `return t.setValue(value);` 会把已有 key `"tom"` 的 **value 替换成 `"韩梅梅"`**。
 
 **源码分析**
 

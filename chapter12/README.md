@@ -150,7 +150,7 @@ C c2 = (C) b;      // ClassCastException：B 和 C 没有关系
 当应用程序试图将字符串转换成一种数值类型，但该字符串不能转换为适当格式时，抛出该异常。使用该异常可以确保输入的是满足条件的数字。
 
 ```java
-String name = "韩顺平教育";
+String name = "韩梅梅教育";
 int num = Integer.parseInt(name);   // NumberFormatException
 ```
 
@@ -243,7 +243,7 @@ Java 提供 `try` 和 `catch` 块来处理异常。`try` 块用于包含可能�
 
 ```java
 try {
-    String str = "韩顺平";
+    String str = "韩梅梅";
     int a = Integer.parseInt(str);       // 发生异常，下面这句不执行
     System.out.println("数字：" + a);
 } catch (NumberFormatException e) {
@@ -257,7 +257,7 @@ System.out.println("程序继续...");
 输出：
 
 ```
-异常信息=For input string: "韩顺平"
+异常信息=For input string: "韩梅梅"
 finally代码块被执行...
 程序继续...
 ```

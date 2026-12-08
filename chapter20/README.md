@@ -130,7 +130,7 @@ enemyTank.setEnemyTanks(enemyTanks);   // 将 enemyTanks 设置给 enemyTank !!!
 
 #### 注意点
 
-1. `setEnemyTanks` 这一步不能漏（老师用了三个感叹号）：如果不设置，每辆坦克的 `enemyTanks` 是自己 `new` 出来的空 Vector，判断永远返回 `false`。
+1. `setEnemyTanks` 这一步不能漏（源码注释用三个感叹号强调）：如果不设置，每辆坦克的 `enemyTanks` 是自己 `new` 出来的空 Vector，判断永远返回 `false`。
 2. 传入的是**同一个 Vector 对象的引用**，所以 MyPanel 中移除被击毁的坦克后，各敌人坦克看到的集合也同步变化。
 3. 用 `enemyTank != this` 比较的是**引用（地址）**，正是要排除“自己”这个对象。
 4. 这个算法是一种简化：只检查车头的两个角，并且只检查敌人之间，**不检查与我方坦克的重叠**。
@@ -219,7 +219,7 @@ public void paint(Graphics g) {
 #### 实现思路
 
 1. `Recorder.keepRecord()`：用 `BufferedWriter`（包装 `FileWriter`）写文件，先写击毁数，再遍历敌人坦克集合，把存活坦克的 `x y direct` 逐行写入。
-2. `Recorder` 怎么拿到敌人坦克集合？老师的 OOP 思路：**定义一个属性，然后通过 `setXxx` 得到** —— `Recorder` 增加静态属性 `Vector<EnemyTank> enemyTanks`，`MyPanel` 构造器中调用 `Recorder.setEnemyTanks(enemyTanks)` 把自己的集合交给它。
+2. `Recorder` 怎么拿到敌人坦克集合？OOP 思路：**定义一个属性，然后通过 `setXxx` 得到** —— `Recorder` 增加静态属性 `Vector<EnemyTank> enemyTanks`，`MyPanel` 构造器中调用 `Recorder.setEnemyTanks(enemyTanks)` 把自己的集合交给它。
 3. 何时调用？**窗口关闭时** → 给 `JFrame` 添加窗口监听器，在 `windowClosing` 中调用 `Recorder.keepRecord()`，再 `System.exit(0)`。
 
 #### 关键代码
@@ -532,7 +532,7 @@ new AePlayWave("src\\111.wav").start();
 
 1. 读写循环和第 19 章的文件拷贝完全一样：`read` 返回实际读取的字节数，返回 `-1` 表示读到末尾。
 2. `AudioSystem` 默认支持 `wav` 等格式，**不支持 mp3**（需要第三方库）。
-3. 这个类老师说明是直接拿来用的工具类，理解“为什么是线程”和“读-写循环”即可。
+3. 这个类是直接拿来用的工具类，理解“为什么是线程”和“读-写循环”即可。
 4. 音乐只播放一遍，播完线程结束；若要循环播放，可在外层再套循环（重新获取音频流）。
 
 ### 3.4 其他小改动

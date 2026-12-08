@@ -1,7 +1,4 @@
 # SpringMVC 使用篇学习笔记（springmvc）
-
-> 本项目是韩顺平 SpringMVC 课程的**使用篇**：基于 Spring 5.3.8 的原生 SpringMVC，按知识点一个包一个包地演示 SpringMVC 的常用功能。
->
 > 一句话理解 SpringMVC：**用一个 `DispatcherServlet` 接管所有请求，再根据注解把请求分发给普通 Java 类（Handler/Controller）的方法，方法的返回值交给视图解析器决定跳到哪个页面或直接返回数据。**
 >
 > 和原生 Servlet 开发相比：
@@ -132,12 +129,18 @@ springmvc
 - **配置文件位置**：
   - 不配 `contextConfigLocation` 时，默认读取 `/WEB-INF/<servlet-name>-servlet.xml`。本项目 servlet-name 是 `springDispatcherServlet`，所以配置文件就是 `/WEB-INF/springDispatcherServlet-servlet.xml`。
   - 也可以显式指定：
-    ```xml
-    <init-param>
-        <param-name>contextConfigLocation</param-name>
-        <param-value>classpath:applicationContext-mvc.xml</param-value>
-    </init-param>
-    ```
+    
+```xml
+    <servlet>
+        <servlet-name>springDispatcherServlet</servlet-name>
+        <servlet-class>org.springframework.web.servlet.DispatcherServlet</servlet-class>
+        <init-param>
+            <param-name>contextConfigLocation</param-name>
+            <param-value>classpath:applicationContext-mvc.xml</param-value>
+        </init-param>
+        <load-on-startup>1</load-on-startup>
+    </servlet>
+```
 - `<load-on-startup>1</load-on-startup>`：Tomcat 启动时就创建 DispatcherServlet 并初始化 Spring 容器，否则要等第一次请求才初始化，第一次访问会很慢。
 
 ### 2.2 url-pattern：`/` 与 `/*`
@@ -1135,7 +1138,7 @@ public String test02() {
 public ModelAndView hello(User user, HttpServletRequest request, HttpServletResponse response) {
     ModelAndView modelAndView = new ModelAndView();
     modelAndView.setViewName("ok");                 // → /WEB-INF/pages/ok.jsp
-    modelAndView.addObject("name", "老韩");
+    modelAndView.addObject("name", "老王");
     return modelAndView;
 }
 ```

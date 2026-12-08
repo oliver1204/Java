@@ -1,6 +1,6 @@
 # 手写 SpringMVC（HspSpringMVC）学习笔记
 
-> 本项目是韩顺平 SpringMVC 课程中的**手写 SpringMVC 底层机制**实战。目标不是做一个能用的框架，而是**用 Java 基础知识（Servlet + 注解 + 反射 + IO + 集合 + dom4j 解析 XML + Jackson）亲手实现 SpringMVC 最核心的流程**：
+> 本项目是 SpringMVC 课程中的**手写 SpringMVC 底层机制**实战。目标不是做一个能用的框架，而是**用 Java 基础知识（Servlet + 注解 + 反射 + IO + 集合 + dom4j 解析 XML + Jackson）亲手实现 SpringMVC 最核心的流程**：
 >
 > **Tomcat 启动 → 创建前端控制器 → 读取配置文件 → 扫描包 → 反射创建 Controller/Service 放入 IoC 容器 → 依赖注入 → 建立 url 与方法的映射 → 请求到来时按 url 找方法 → 封装参数 → 反射调用 → 解析返回值（转发/重定向/JSON）**
 >

@@ -225,11 +225,11 @@ String content = "a11c8abc _ABCy @";
 | `\|` | 匹配 `\|` 之前或之后的表达式 | `ab\|cd` | ab 或 cd |
 
 ```java
-String content = "hanshunping 韩 寒冷";
+String content = "hanmeimei 韩 寒冷";
 String regStr = "han|韩|寒";   // 找到 han、韩、寒
 ```
 
-注意：`|` 的优先级很低，`ab|cd` 是 `ab` 或 `cd`，不是 `a(b|c)d`。只想对一部分做选择时要加括号，如 `韩顺平(?:教育|老师)`。
+注意：`|` 的优先级很低，`ab|cd` 是 `ab` 或 `cd`，不是 `a(b|c)d`。只想对一部分做选择时要加括号，如 `韩梅梅(?:教育|老师)`。
 
 示例代码：`RegExp04.java`
 
@@ -280,13 +280,13 @@ String regStr = "han|韩|寒";   // 找到 han、韩、寒
 | --- | --- | --- | --- |
 | `^` | 指定起始字符 | `^[0-9]+[a-z]*` | 以至少 1 个数字开头，后接任意个小写字母：`123`、`6aa`、`555edf` |
 | `$` | 指定结束字符 | `^[0-9]\\-[a-z]+$` | 以 1 个数字开头后接 `-`，并以至少 1 个小写字母结尾：`1-a` |
-| `\\b` | 匹配目标字符串的边界 | `han\\b` | 边界指子串间有空格，或者是目标字符串的结束位置：`hanshunping sphan nnhan` 中匹配 `sphan`、`nnhan` 的 han |
-| `\\B` | 匹配目标字符串的非边界 | `han\\B` | 和 `\\b` 相反：只匹配 `hanshunping` 中的 han |
+| `\\b` | 匹配目标字符串的边界 | `han\\b` | 边界指子串间有空格，或者是目标字符串的结束位置：`hanmeimei sphan nnhan` 中匹配 `sphan`、`nnhan` 的 han |
+| `\\B` | 匹配目标字符串的非边界 | `han\\B` | 和 `\\b` 相反：只匹配 `hanmeimei` 中的 han |
 
 ```java
-String content = "hanshunping sphan nnhan";
+String content = "hanmeimei sphan nnhan";
 "han\\b"   // 找到 2 个 han（sphan、nnhan 末尾）
-"han\\B"   // 找到 1 个 han（hanshunping 开头）
+"han\\B"   // 找到 1 个 han（hanmeimei 开头）
 
 String content2 = "123-abc";
 "^[0-9]+[a-z]*"      // 123
@@ -312,7 +312,7 @@ String content2 = "123-abc";
 | `(?<name>pattern)` | **命名捕获**。将匹配的子字符串捕获到一个组名称或编号名称中。`name` 不能包含任何标点符号，并且不能以数字开头。可以用单引号替代尖括号，如 `(?'name')`（Java 只支持尖括号写法） |
 
 ```java
-String content = "hanshunping s7789 nn1189han";
+String content = "hanmeimei s7789 nn1189han";
 // 非命名分组
 String regStr = "(\\d\\d)(\\d\\d)";
 // 命名分组：给分组取名
@@ -337,18 +337,18 @@ while (matcher.find()) {
 | `(?=pattern)` | 非捕获匹配（正向预查）。例如 `Windows(?=95\|98\|NT\|2000)` 匹配 “Windows 2000” 中的 “Windows”，但不匹配 “Windows 3.1” 中的 “Windows” |
 | `(?!pattern)` | 非捕获匹配（负向预查），匹配不处于 pattern 前面的位置。例如 `Windows(?!95\|98\|NT\|2000)` 匹配 “Windows 3.1” 中的 “Windows”，但不匹配 “Windows 2000” 中的 “Windows” |
 
-源码示例：`content = "hello韩顺平教育 jack韩顺平老师 韩顺平同学hello韩顺平学生"`
+源码示例：`content = "hello韩梅梅教育 jack韩梅梅老师 韩梅梅同学hello韩梅梅学生"`
 
 | 正则 | 结果 | 说明 |
 | --- | --- | --- |
-| `韩顺平教育\|韩顺平老师\|韩顺平同学` | 韩顺平教育、韩顺平老师、韩顺平同学 | 普通写法 |
-| `韩顺平(?:教育\|老师\|同学)` | 韩顺平教育、韩顺平老师、韩顺平同学 | 与上面等价；**不能用 `group(1)`** |
-| `韩顺平(?=教育\|老师)` | 韩顺平、韩顺平 | 只找“韩顺平教育”“韩顺平老师”中的“韩顺平”，**结果不包含“教育/老师”** |
-| `韩顺平(?!教育\|老师)` | 韩顺平、韩顺平 | 找**不是**“韩顺平教育”“韩顺平老师”中的“韩顺平”（即同学、学生中的） |
+| `韩梅梅教育\|韩梅梅老师\|韩梅梅同学` | 韩梅梅教育、韩梅梅老师、韩梅梅同学 | 普通写法 |
+| `韩梅梅(?:教育\|老师\|同学)` | 韩梅梅教育、韩梅梅老师、韩梅梅同学 | 与上面等价；**不能用 `group(1)`** |
+| `韩梅梅(?=教育\|老师)` | 韩梅梅、韩梅梅 | 只找“韩梅梅教育”“韩梅梅老师”中的“韩梅梅”，**结果不包含“教育/老师”** |
+| `韩梅梅(?!教育\|老师)` | 韩梅梅、韩梅梅 | 找**不是**“韩梅梅教育”“韩梅梅老师”中的“韩梅梅”（即同学、学生中的） |
 
 易错点：
 
-1. 非捕获分组不占用分组编号，`韩顺平(?:教育|老师|同学)` 调用 `matcher.group(1)` 会抛 `IndexOutOfBoundsException`。
+1. 非捕获分组不占用分组编号，`韩梅梅(?:教育|老师|同学)` 调用 `matcher.group(1)` 会抛 `IndexOutOfBoundsException`。
 2. `(?=...)` 和 `(?!...)` 只做“向前看”的判断，**不消耗字符**，所以匹配结果里不包含括号中的内容。
 3. 分组编号按**左括号出现的顺序**计算，嵌套分组时外层先编号：`((a)(b))` 中 1 是 `ab`，2 是 `a`，3 是 `b`。
 
@@ -425,7 +425,7 @@ $
 | `static boolean matches(String regex, CharSequence input)` | **整体匹配**，用于验证输入字符串是否满足条件 |
 
 ```java
-String content = "hello abc hello, 韩顺平教育";
+String content = "hello abc hello, 韩梅梅教育";
 Pattern.matches("hello", content);    // false：要求整个字符串都匹配
 Pattern.matches("hello.*", content);  // true
 ```
@@ -456,7 +456,7 @@ while (matcher.find()) {
 System.out.println(matcher.matches());   // false：整体匹配，常用于校验字符串是否满足规则
 
 matcher = Pattern.compile("hspedu").matcher(content);
-String newContent = matcher.replaceAll("韩顺平教育");
+String newContent = matcher.replaceAll("韩梅梅教育");
 // 注意：返回的字符串才是替换后的字符串，原来的 content 不变化
 ```
 

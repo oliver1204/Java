@@ -113,7 +113,7 @@ for (int i = 0; i < 60; i++) {
 
 **底层原理：为什么调用 `start()` 而不是 `run()`？**
 
-`start()` 的源码（JDK 8，老师课上简化后的核心）：
+`start()` 的源码（JDK 8，简化后的核心）：
 
 ```java
 // (1)
@@ -348,7 +348,7 @@ t1.setLoop(false);         // 通知 t1 退出：loop=false → while 结束 →
 
 ```java
 T t = new T();
-t.setName("老韩");
+t.setName("老王");
 t.setPriority(Thread.MIN_PRIORITY);  // 1
 t.start();
 
@@ -376,7 +376,7 @@ class T extends Thread {
 }
 ```
 
-执行效果：“老韩”吃 100 个包子后休眠 20 秒；main 在 5 秒后调用 `interrupt()`，“老韩”提前被唤醒，打印“被 interrupt了”，然后继续下一轮吃包子。
+执行效果：“老王”吃 100 个包子后休眠 20 秒；main 在 5 秒后调用 `interrupt()`，“老王”提前被唤醒，打印“被 interrupt了”，然后继续下一轮吃包子。
 
 **使用细节**
 

@@ -615,7 +615,7 @@ class A {
     private String NAME = "hello";
     public void f1() {
         class B {                                // 局部内部类
-            private final String NAME = "韩顺平教育";
+            private final String NAME = "韩梅梅教育";
             public void show() {
                 // 重名时，外部类的属性用 外部类名.this.属性名
                 System.out.println("NAME=" + NAME + " 外部类的name=" + A.this.NAME);
@@ -625,7 +625,7 @@ class A {
         b.show();
     }
 }
-new A().f1();   // NAME=韩顺平教育 外部类的name=hello
+new A().f1();   // NAME=韩梅梅教育 外部类的name=hello
 ```
 
 示例代码：`homework/Homework05.java`

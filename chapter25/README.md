@@ -231,7 +231,7 @@ connection.close();
 1. **列索引从 1 开始**，不是 0。
 2. 按列名取值（`getInt("id")`）可读性更好、不依赖列顺序，推荐使用；列名是查询结果中的列名（有别名时用别名）。
 3. `getXxx` 的类型要和列类型对应：`int` 列用 `getInt`，`varchar` 用 `getString`，`date` 用 `getDate`（返回 `java.sql.Date`）；也可以用 `getObject` 通用获取。
-4. 老师 debug 观察：`ResultSet` 的实现类对象中有 `rowData` 属性，里面的 `rows` 是一个 `ArrayList`，每一行数据以 `byte[]` 形式存放。
+4. debug 观察：`ResultSet` 的实现类对象中有 `rowData` 属性，里面的 `rows` 是一个 `ArrayList`，每一行数据以 `byte[]` 形式存放。
 5. 默认的 `ResultSet` 只能向前移动（`TYPE_FORWARD_ONLY`）。
 
 示例代码：`jdbc/resultset_/ResultSet_.java`
@@ -334,7 +334,7 @@ int rows = preparedStatement.executeUpdate();   // dml 使用 executeUpdate
 
 易错点：
 
-1. **`PreparedStatement` 执行时不要再传 sql**。源码 `PreparedStatement_.java` 中写成了 `preparedStatement.executeQuery(sql)`，这是错误用法（注释里老师也提醒“不要再写 sql”）：调用的是从 `Statement` 继承来的方法，会把带 `?` 的原始 SQL 直接发送或者直接报错，应改为无参的 `executeQuery()`。
+1. **`PreparedStatement` 执行时不要再传 sql**。源码 `PreparedStatement_.java` 中写成了 `preparedStatement.executeQuery(sql)`，这是错误用法（源码注释里也提醒“不要再写 sql”）：调用的是从 `Statement` 继承来的方法，会把带 `?` 的原始 SQL 直接发送或者直接报错，应改为无参的 `executeQuery()`。
 2. `?` 只能代替**值**，不能代替表名、列名、SQL 关键字。
 3. `setString` 设置的值会自动加引号，SQL 里不要再写 `'?'`。
 

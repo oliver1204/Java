@@ -404,17 +404,17 @@ fr.close();
 FileWriter fw = new FileWriter("e:\\note.txt"); // 默认覆盖
 fw.write('H');
 fw.write(new char[]{'a', 'b', 'c'});
-fw.write("韩顺平教育".toCharArray(), 0, 3);    // 韩顺平
+fw.write("韩梅梅教育".toCharArray(), 0, 3);    // 韩梅梅
 fw.write(" 你好北京~");
 fw.write("上海天津", 0, 2);                    // 上海
 fw.close(); // 必须 close 或 flush，否则文件里什么都没有
-// 文件内容：Habc韩顺平 你好北京~上海
+// 文件内容：Habc韩梅梅 你好北京~上海
 ```
 
 ### 9.3 为什么 FileWriter 必须 close 或 flush
 
 1. **结论**：`FileWriter` 使用后，**必须要 `close()` 或 `flush()`**，否则数据写不到文件中。
-2. **原理**：`FileWriter` 继承自 `OutputStreamWriter`，内部通过 `StreamEncoder` 把字符编码成字节，编码后的字节先放在内部的**字节缓冲区**中。只有缓冲区满了，或者调用了 `flush()` / `close()`，才会执行底层的 `writeBytes()` 方法，真正调用 `out.write(...)` 把字节写入文件（源码注释中老师贴出了 `writeBytes()` 的实现）。
+2. **原理**：`FileWriter` 继承自 `OutputStreamWriter`，内部通过 `StreamEncoder` 把字符编码成字节，编码后的字节先放在内部的**字节缓冲区**中。只有缓冲区满了，或者调用了 `flush()` / `close()`，才会执行底层的 `writeBytes()` 方法，真正调用 `out.write(...)` 把字节写入文件（源码注释中贴出了 `writeBytes()` 的实现）。
 3. `close()` 等价于 `flush()` + 关闭流。
 4. `flush()` 后流还能继续使用；`close()` 后流不能再用。
 
@@ -475,7 +475,7 @@ public class BufferedReader extends Reader {
 
 ### 10.5 修饰器模式模拟（根包 `com.hspedu`）
 
-老师用 5 个类模拟了处理流的设计思想：
+源码用 5 个类模拟了处理流的设计思想：
 
 | 类 | 角色 | 说明 |
 | --- | --- | --- |
@@ -554,9 +554,9 @@ public void close() throws IOException {
 ```java
 // new FileWriter(filePath, true) 追加；new FileWriter(filePath) 覆盖
 BufferedWriter bw = new BufferedWriter(new FileWriter("e:\\ok.txt"));
-bw.write("hello, 韩顺平教育!");
+bw.write("hello, 韩梅梅教育!");
 bw.newLine();   // 插入一个和系统相关的换行
-bw.write("hello2, 韩顺平教育!");
+bw.write("hello2, 韩梅梅教育!");
 bw.newLine();
 bw.close();     // 关闭外层流即可，传入的 FileWriter 会在底层关闭
 ```
@@ -661,7 +661,7 @@ oos.writeInt(100);
 oos.writeBoolean(true);
 oos.writeChar('a');
 oos.writeDouble(9.5);
-oos.writeUTF("韩顺平教育");
+oos.writeUTF("韩梅梅教育");
 oos.writeObject(new Dog("旺财", 10, "日本", "白色"));
 oos.close();
 ```
@@ -712,7 +712,7 @@ public class Dog implements Serializable {
 6. 序列化具备**可继承性**：如果某类已经实现了序列化，则它的所有子类也已经默认实现了序列化。
 7. 反序列化后，若要调用对象的特有方法，需要**向下转型**，并且需要把该类的定义放到**可以引用的位置**（`ObjectInputStream_` 通过 `import com.hspedu.outputstream_.Dog` 引入）。反序列化时依据的是类的**全类名**，不同包下的同名类是不同的类，否则会出现 `ClassNotFoundException` 或 `ClassCastException`。
 8. `readObject()` 声明抛出 `ClassNotFoundException`，需要处理。
-9. 关于基本类型：老师在注释中写的 `int -> Integer (实现了 Serializable)`，意思是基本类型对应的包装类都实现了 `Serializable`，所以基本类型数据可以被序列化；`writeInt` 等方法本身是直接以二进制形式写入基本类型数据。
+9. 关于基本类型：源码注释中写的 `int -> Integer (实现了 Serializable)`，意思是基本类型对应的包装类都实现了 `Serializable`，所以基本类型数据可以被序列化；`writeInt` 等方法本身是直接以二进制形式写入基本类型数据。
 
 示例代码：`outputstream_/ObjectOutStream_.java`、`outputstream_/Dog.java`、`outputstream_/Master.java`、`inputstream_/ObjectInputStream_.java`
 
@@ -790,7 +790,7 @@ br.close(); // 关闭最外层流
 
 ```java
 OutputStreamWriter osw = new OutputStreamWriter(new FileOutputStream("e:\\hsp.txt"), "utf-8");
-osw.write("hi, 韩顺平教育");
+osw.write("hi, 韩梅梅教育");
 osw.close(); // 同样有缓冲，必须 close/flush
 ```
 
@@ -816,12 +816,12 @@ osw.close(); // 同样有缓冲，必须 close/flush
 ```java
 PrintStream out = System.out;  // 默认情况下，输出位置是标准输出，即显示器
 out.print("john, hello");
-out.write("韩顺平,你好".getBytes()); // print 底层用的就是 write，所以可以直接调用 write
+out.write("韩梅梅,你好".getBytes()); // print 底层用的就是 write，所以可以直接调用 write
 out.close();
 
 // 修改打印流输出的位置/设备
 System.setOut(new PrintStream("e:\\f1.txt"));
-System.out.println("hello, 韩顺平教育~"); // 输出到 e:\f1.txt，而不是控制台
+System.out.println("hello, 韩梅梅教育~"); // 输出到 e:\f1.txt，而不是控制台
 ```
 
 细节：

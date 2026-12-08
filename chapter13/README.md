@@ -334,7 +334,7 @@ class Test1 {
 | --- | --- | --- |
 | `equals(s)` | 比较内容，区分大小写 | `"hello".equals("Hello")` → `false` |
 | `equalsIgnoreCase(s)` | 忽略大小写比较内容 | `"john".equalsIgnoreCase("johN")` → `true` |
-| `length()` | 字符个数 | `"韩顺平".length()` → `3` |
+| `length()` | 字符个数 | `"韩梅梅".length()` → `3` |
 | `indexOf(ch/str)` | 第一次出现的索引，找不到返回 -1 | `"wer@terwe@g".indexOf('@')` → `3`；`indexOf("we")` → `0` |
 | `lastIndexOf(ch/str)` | 最后一次出现的索引，找不到返回 -1 | `"wer@terwe@g@".lastIndexOf('@')` → `11` |
 | `substring(begin)` | 从 begin 截取到末尾 | `"hello,张三".substring(6)` → `"张三"` |
@@ -425,7 +425,7 @@ StringBuffer stringBuffer1 = new StringBuffer();
 stringBuffer1 = stringBuffer1.append(str);              // 方式2：append
 
 // StringBuffer -> String
-StringBuffer stringBuffer3 = new StringBuffer("韩顺平教育");
+StringBuffer stringBuffer3 = new StringBuffer("韩梅梅教育");
 String s  = stringBuffer3.toString();                   // 方式1：toString()
 String s1 = new String(stringBuffer3);                  // 方式2：String 构造器
 ```
@@ -619,7 +619,7 @@ Arrays.sort(arr, new Comparator() {
 System.out.println(Arrays.toString(arr));   // [89, 7, 1, 0, -1]
 ```
 
-**老师解读**
+**解读**
 
 1. 可以自己写冒泡排序，也可以直接用 `Arrays.sort`。
 2. 数组是引用类型，`sort` 排序后会**直接影响实参** `arr`。
@@ -684,7 +684,7 @@ bubble02(arr, new Comparator() {
 
 需求：自定义 `Book` 类（`name`、`price`），有 4 本书，使用 `Comparator` 定制排序，分别按 (1) 价格从大到小、(2) 价格从小到大、(3) 书名长度从大到小排序。
 
-**关键细节**：`price` 是 `double`，而 `compare` 要返回 `int`，不能直接 `return (int)(p2 - p1)`（差值小于 1 时会被截断成 0）。老师的做法是先求差值再转换成 `1 / -1 / 0`：
+**关键细节**：`price` 是 `double`，而 `compare` 要返回 `int`，不能直接 `return (int)(p2 - p1)`（差值小于 1 时会被截断成 0）。正确做法是先求差值再转换成 `1 / -1 / 0`：
 
 ```java
 Arrays.sort(books, new Comparator() {
@@ -894,7 +894,7 @@ Instant instant = date.toInstant(); // Date -> Instant
 | 可变性 | 可变 | 可变 | 不可变 |
 | 月份 | 从 0 开始 | 从 0 开始 | 从 1 开始 |
 
-> `date_/Dog.java` 是老师用来演示 IDEA 类图（Diagram）中 properties 显示含义的类：只要有 `getXxx`/`setXxx` 方法，类图就会显示出名为 `xxx` 的属性（如 `setAddress` → `address`、`getSalary` → `salary`），与是否真的有该字段无关。
+> `date_/Dog.java` 是用来演示 IDEA 类图（Diagram）中 properties 显示含义的类：只要有 `getXxx`/`setXxx` 方法，类图就会显示出名为 `xxx` 的属性（如 `setAddress` → `address`、`getSalary` → `salary`），与是否真的有该字段无关。
 >
 > `src/java/util/Map.java` 是一个空接口，用来演示自定义类与 JDK 同包同名的情况，可忽略。
 
@@ -906,7 +906,7 @@ Instant instant = date.toInstant(); // Date -> Instant
 
 - **要求**：编写 `public static String reverse(String str, int start, int end)`，将字符串指定部分反转，如 `"abcdef"` 反转索引 1~4 得到 `"aedcbf"`。
 - **思路**：
-  1. 先对参数做校验。**老师的编程技巧**：先写出正确的情况，再整体取反，思路不乱：
+  1. 先对参数做校验。**编程技巧**：先写出正确的情况，再整体取反，思路不乱：
      ```java
      if (!(str != null && start >= 0 && end > start && end < str.length())) {
          throw new RuntimeException("参数不正确");

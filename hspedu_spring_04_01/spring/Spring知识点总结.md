@@ -384,7 +384,7 @@ public interface BeanPostProcessor {
 
 | 用法 | 示例 |
 |---|---|
-| 字面量 | `#{'韩顺平教育'}` |
+| 字面量 | `#{'韩梅梅教育'}` |
 | 引用其他 bean | `#{monster01}` |
 | 引用 bean 的属性 | `#{monster01.name}` |
 | 调用普通方法 | `#{spELBean.cry('喵喵的..')}` |
@@ -951,7 +951,7 @@ String sql2 = "INSERT INTO monster VALUES(:monsterId, :name, :skill)";
 ```
 
 - 使用 `BeanPropertySqlParameterSource` 时，`:xxx` 名字要和对象**属性名**一致。
-- 老韩学 API 的技巧：① 先确定 API 名 ② 按 API 组织参数 ③ 理清调用思路 ④ 由一个 API 推测类似 API。
+- 学 API 的技巧：① 先确定 API 名 ② 按 API 组织参数 ③ 理清调用思路 ④ 由一个 API 推测类似 API。
 
 ### 11.3 在 DAO 中使用
 

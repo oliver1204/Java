@@ -2,7 +2,7 @@
 
 > 本章从“数据为什么要放进数据库”讲起，介绍 MySQL 的安装、连接和图形化工具，然后系统学习 SQL：**库、表的 DDL → 数据类型 → 增删改查（CRUD）→ 常用函数 → 查询加强（分页、分组）→ 多表查询、子查询、合并查询、外连接 → 约束与自增长**。第 25 章 JDBC 会在本章基础上用 Java 操作 MySQL。
 >
-> 说明：本笔记根据《韩顺平 循序渐进学 Java 零基础》完整笔记 PDF 第 956～1082 页整理。其中第 956～988 页是第 23 章反射的后半部分（Class 类、类加载、通过反射获取类结构/创建对象/访问成员），已在 `chapter23/README.md` 中总结，这里不再重复；本文覆盖第 989～1082 页，即第 24 章的 24.1～24.36 节（到“自增长”为止，索引、事务等后续内容不在这个页码范围内）。
+> 说明：本笔记根据《循序渐进学 Java 零基础》完整笔记 PDF 第 956～1082 页整理。其中第 956～988 页是第 23 章反射的后半部分（Class 类、类加载、通过反射获取类结构/创建对象/访问成员），已在 `chapter23/README.md` 中总结，这里不再重复；本文覆盖第 989～1082 页，即第 24 章的 24.1～24.36 节（到“自增长”为止，索引、事务等后续内容不在这个页码范围内）。
 >
 > 课程使用的是 **MySQL 5.7**，涉及 MySQL 8.0 行为差异的地方会单独注明。示例表 `emp`（员工）、`dept`（部门）、`salgrade`（工资级别）是贯穿全章的测试数据。
 
@@ -40,7 +40,7 @@
 
 1. **问题**：程序中的数据如果只保存在内存里，程序结束就没了；保存到普通文件里（第 19 章 IO 流），又不方便查询、修改、并发访问和管理。
 2. **解决之道**：使用**数据库**专门存储和管理数据。MySQL 是最流行的开源关系型数据库之一。
-3. 安装：课程演示的是 MySQL 5.7 的解压版安装（配置环境变量、`my.ini`、安装服务、初始化、修改 root 密码），具体步骤参考老师的安装笔记。
+3. 安装：课程演示的是 MySQL 5.7 的解压版安装（配置环境变量、`my.ini`、安装服务、初始化、修改 root 密码），具体步骤参考课程的安装笔记。
 4. 命令行连接：
 
 ```bash
@@ -255,7 +255,7 @@ CREATE TABLE t10 (`name` VARCHAR(32766)) CHARSET gbk;
 
 使用细节：
 
-1. `CHAR(4)`、`VARCHAR(4)` 中的 4 表示**字符数**，不是字节数，不区分汉字还是字母：`'韩顺平好'`、`'ab北京'` 都能存入。
+1. `CHAR(4)`、`VARCHAR(4)` 中的 4 表示**字符数**，不是字节数，不区分汉字还是字母：`'韩梅梅好'`、`'ab北京'` 都能存入。
 2. `CHAR` 是定长，不管实际存几个字符都占用 size 个字符的空间；`VARCHAR` 按实际长度占用空间（再加记录长度的字节）。
 3. 什么时候用 `CHAR`：数据**定长**时，如手机号、身份证号、邮编、MD5 密码（32 位），查询速度更快；不定长（如留言、文章）用 `VARCHAR`。
 4. `VARCHAR` 不够用时，可以使用 `MEDIUMTEXT` 或 `LONGTEXT`，简单起见可以直接用 `TEXT`（最大 65535 字节）：
@@ -384,7 +384,7 @@ SELECT [DISTINCT] * | {column1, column2, ...} FROM tablename;
 - `*` 表示查询所有列；`FROM` 指定查询哪张表；`DISTINCT` 可选，表示显示结果时去掉重复数据。
 - **只有查询的所有字段都相同时才会去重**：`SELECT DISTINCT name, english` 要求两列都一样才算重复。
 
-测试表 `student`（id、name、chinese、english、math），插入了韩顺平、张飞、宋江、关羽、赵云、欧阳锋、黄蓉、韩信 8 条记录。
+测试表 `student`（id、name、chinese、english、math），插入了韩梅梅、张飞、宋江、关羽、赵云、欧阳锋、黄蓉、韩信 8 条记录。
 
 ```sql
 SELECT * FROM student;
@@ -578,12 +578,12 @@ CREATE TABLE hsp_user (
     `name` VARCHAR(32) NOT NULL DEFAULT '',
     pwd CHAR(32) NOT NULL DEFAULT ''   -- MD5 固定 32 位，用 CHAR(32)
 );
-INSERT INTO hsp_user VALUES (100, '韩顺平', MD5('hsp'));
-SELECT * FROM hsp_user WHERE `name` = '韩顺平' AND pwd = MD5('hsp');
+INSERT INTO hsp_user VALUES (100, '韩梅梅', MD5('hsp'));
+SELECT * FROM hsp_user WHERE `name` = '韩梅梅' AND pwd = MD5('hsp');
 SELECT * FROM mysql.user \G   -- 查看 mysql 库中的用户表（数据库.表）
 ```
 
-> 老师在这里提到了“SQL 注入问题”，详见第 25 章 `PreparedStatement`。另外，现在 MD5 已不适合直接存密码，见“面试重点”。
+> 这里涉及“SQL 注入问题”，详见第 25 章 `PreparedStatement`。另外，现在 MD5 已不适合直接存密码，见“面试重点”。
 
 ### 13.5 流程控制函数
 

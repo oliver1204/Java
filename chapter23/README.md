@@ -181,7 +181,7 @@ System.out.println(cls3.hashCode()); // 不同
 
 1. **`Class` 也是类**，因此也继承 `Object` 类。
 2. **`Class` 类对象不是 new 出来的，而是系统创建的。** 无论是 `new Cat()` 还是 `Class.forName("com.hspedu.Cat")`，都是通过 `ClassLoader` 的 `loadClass()` 方法加载类、生成 `Class` 对象。
-   - 老师 debug 的小细节：如果前面已经执行过 `new Cat()`，类已经加载，再执行 `Class.forName` 就不会再进入 `loadClass`。
+   - debug 的小细节：如果前面已经执行过 `new Cat()`，类已经加载，再执行 `Class.forName` 就不会再进入 `loadClass`。
 3. **对于某个类的 `Class` 对象，在内存中只有一份，因为类只加载一次。**（上面 `cls1 == cls2`）
 4. 每个类的实例都会记得自己是由哪个 `Class` 实例所生成（`对象.getClass()`）。
 5. 通过 `Class` 对象可以完整地得到一个类的结构，通过一系列 API 完成。
@@ -526,7 +526,7 @@ class Person extends A implements IA, IB {
 ```java
 class User {
     private int age = 10;
-    private String name = "韩顺平教育";
+    private String name = "韩梅梅教育";
     public User() {}
     public User(String name) { this.name = name; }
     private User(int age, String name) { this.age = age; this.name = name; }
@@ -534,7 +534,7 @@ class User {
 
 Class<?> userClass = Class.forName("com.hspedu.reflection.User");
 // 1. public 无参构造器
-Object o = userClass.newInstance();                                   // User [age=10, name=韩顺平教育]
+Object o = userClass.newInstance();                                   // User [age=10, name=韩梅梅教育]
 // 2. public 有参构造器
 Constructor<?> constructor = userClass.getConstructor(String.class);
 Object hsp = constructor.newInstance("hsp");                          // User [age=10, name=hsp]
@@ -583,10 +583,10 @@ System.out.println(age.get(o));             // 88
 
 Field name = stuClass.getDeclaredField("name"); // private static 属性
 name.setAccessible(true);                   // 暴破
-name.set(null, "老韩~");                     // static 属性，对象可以写 null
-System.out.println(o);                      // Student [age=88, name=老韩~]
-System.out.println(name.get(o));            // 老韩~
-System.out.println(name.get(null));         // 老韩~ （要求 name 是 static）
+name.set(null, "老王~");                     // static 属性，对象可以写 null
+System.out.println(o);                      // Student [age=88, name=老王~]
+System.out.println(name.get(o));            // 老王~
+System.out.println(name.get(null));         // 老王~ （要求 name 是 static）
 ```
 
 注意事项：
@@ -625,7 +625,7 @@ Object o = bossCls.newInstance();
 
 // 1. public 方法：getMethod 和 getDeclaredMethod 都可以
 Method hi = bossCls.getDeclaredMethod("hi", String.class);
-hi.invoke(o, "韩顺平教育~");                         // hi 韩顺平教育~
+hi.invoke(o, "韩梅梅教育~");                         // hi 韩梅梅教育~
 
 // 2. private static 方法：需要暴破
 Method say = bossCls.getDeclaredMethod("say", int.class, String.class, char.class);
@@ -689,7 +689,7 @@ System.out.println(reVal2.getClass());              // class com.hspedu.reflecti
 
 ## 16. 拓展：Java 程序操作 MySQL
 
-`javamysql/JavaMysql.java` 是老师为第 25 章 JDBC 做的提前演示，正好体现了反射的应用：
+`javamysql/JavaMysql.java` 是为第 25 章 JDBC 做的提前演示，正好体现了反射的应用：
 
 ```java
 Class.forName("com.mysql.jdbc.Driver");   // 反射加载驱动类（其静态代码块会完成驱动注册）

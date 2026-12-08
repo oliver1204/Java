@@ -1,6 +1,6 @@
 # 手写 Tomcat（HspTomcat）学习笔记
 
-> 本项目是韩顺平 JavaWeb 课程中的“手写 Tomcat 底层机制”实战。目标不是写一个能用于生产的服务器，而是**用 Java 基础知识（网络编程 + IO + 多线程 + OOP + 反射 + XML 解析）亲手实现 Tomcat 最核心的工作流程**：
+> 本项目是 JavaWeb 课程中的“手写 Tomcat 底层机制”实战。目标不是写一个能用于生产的服务器，而是**用 Java 基础知识（网络编程 + IO + 多线程 + OOP + 反射 + XML 解析）亲手实现 Tomcat 最核心的工作流程**：
 >
 > **监听端口 → 接收 HTTP 请求 → 解析成 Request 对象 → 根据 URI 找到对应 Servlet → 调用 doGet/doPost → 通过 Response 返回 HTTP 响应**
 >
@@ -71,7 +71,7 @@ hsptomcat_02_01
 
 | 版本 | 访问地址 | 结果 |
 | --- | --- | --- |
-| V1 | `http://localhost:8080/` | 返回 `hi, hspedu 韩顺平教育` |
+| V1 | `http://localhost:8080/` | 返回 `hi, hspedu 韩梅梅教育` |
 | V3 | `http://localhost:8080/hspCalServlet?num1=10&num2=30` | `10 + 30 = 40 HspTomcatV3 - 反射+xml创建` |
 | V3 | `http://localhost:8080/hsp6CalServlet?num1=10&num2=30` | `10 * 30 = 300 ...` |
 | V3 | `http://localhost:8080/cal.html` | 返回静态页面 |
@@ -80,7 +80,7 @@ hsptomcat_02_01
 注意：
 
 1. V1、V2、V3 都监听 8080 端口，**同一时间只能运行一个**，否则会抛 `java.net.BindException: Address already in use`。如果本机装的真实 Tomcat 也在跑，同样会冲突。
-2. V3 用 `HspTomcatV3.class.getResource("/").getPath()` 定位到 `target/classes/`，所以 `web.xml` 和 `cal.html` 要**手动拷贝一份到 `target/classes/`**（老师注释里说的“拷贝一份”）。因为这不是标准 Web 项目的部署方式，Maven 编译时不会把 `webapp` 下的文件放进 `classes`。
+2. V3 用 `HspTomcatV3.class.getResource("/").getPath()` 定位到 `target/classes/`，所以 `web.xml` 和 `cal.html` 要**手动拷贝一份到 `target/classes/`**（源码注释里说的“拷贝一份”）。因为这不是标准 Web 项目的部署方式，Maven 编译时不会把 `webapp` 下的文件放进 `classes`。
 3. `mvn clean` 会删除 `target` 目录，拷贝的文件也会一起被删掉，需要重新拷贝。
 
 ---
@@ -109,7 +109,7 @@ hsptomcat_02_01
 | `runtime` | ✘ | ✔ | ✔ | MySQL 驱动 |
 | `test` | ✘ | ✔ | ✘ | junit |
 
-**为什么 servlet-api 要用 `provided`？** 老师的解读：Tomcat 本身的 `lib` 目录已经有 `servlet-api.jar`，我们引入它只是为了编译通过；打包发布时如果把它也带进 war，就会和 Tomcat 自带的 jar 冲突。
+**为什么 servlet-api 要用 `provided`？** 原因：Tomcat 本身的 `lib` 目录已经有 `servlet-api.jar`，我们引入它只是为了编译通过；打包发布时如果把它也带进 war，就会和 Tomcat 自带的 jar 冲突。
 
 > 注意：本项目的手写 Tomcat 是直接在 IDEA 中运行 `main` 方法的，IDEA 运行时会把 `provided` 依赖加入 classpath，所以 `HspTomcatV3` 中 `import javax.servlet.Filter` 等也能正常使用。
 
@@ -222,13 +222,13 @@ Content-Type: text/html;charset=utf-8             ← 响应头
 ```java
 String respHeader = "HTTP/1.1 200 OK\r\n" +
         "Content-Type: text/html;charset=utf-8\r\n\r\n";
-String resp = respHeader + "hi, hspedu 韩顺平教育";
+String resp = respHeader + "hi, hspedu 韩梅梅教育";
 ```
 
 ### 4.3 细节
 
 1. HTTP 规定行与行之间用 **`\r\n`**（回车换行）分隔。
-2. 响应头和响应体之间必须有一个**空行**，所以最后一个响应头后面是 **`\r\n\r\n`**（老师说的“两个换行”）。少了空行，浏览器会把内容当成响应头，页面显示不出来。
+2. 响应头和响应体之间必须有一个**空行**，所以最后一个响应头后面是 **`\r\n\r\n`**（即“两个换行”）。少了空行，浏览器会把内容当成响应头，页面显示不出来。
 3. `Content-Type` 告诉浏览器怎么解析响应体：`text/html` 当 HTML 渲染，`charset=utf-8` 指定编码；如果和实际写出的字节编码不一致，就会乱码。
 4. 读取请求时，`readLine()` 读到**空字符串**（长度为 0）就说明请求头读完了。不能一直读到 `null`，因为浏览器发完请求后不会关闭连接，`readLine()` 会一直阻塞。
 
@@ -261,7 +261,7 @@ while (!serverSocket.isClosed()) {
     OutputStream outputStream = socket.getOutputStream();
     String respHeader = "HTTP/1.1 200 OK\r\n" +
             "Content-Type: text/html;charset=utf-8\r\n\r\n";
-    String resp = respHeader + "hi, hspedu 韩顺平教育";
+    String resp = respHeader + "hi, hspedu 韩梅梅教育";
     outputStream.write(resp.getBytes());                     // 字符串 → byte[]
     outputStream.flush();
 
@@ -413,8 +413,8 @@ public String getParameter(String name) {
 1. 参数用 `HashMap<String, String>` 存放，“参数名 → 参数值”，查找是 O(1)。
 2. **不能在 `HspRequest` 中关闭 `inputStream`**：关闭 Socket 的输入流会同时关闭 Socket，后面 `HspResponse` 就没法写回数据了。
 3. 用户提交 `/hspCalServlet?`（问号后为空）时，`"".split("&")` 得到 `[""]`，再 `split("=")` 长度为 1，会被 `length == 2` 的判断过滤掉，不会出错。
-4. 只处理了 **GET 请求**：参数在请求行的 URI 中。POST 的表单参数在**请求体**里，需要在读完请求头后，根据 `Content-Length` 再读取请求体，本项目没有实现（老师注释：“老韩这里考虑的是 GET 请求”）。
-5. **“先死后活”**：老师的教学方法，先把功能写死跑通（比如固定的响应头），再逐步改成灵活的写法。
+4. 只处理了 **GET 请求**：参数在请求行的 URI 中。POST 的表单参数在**请求体**里，需要在读完请求头后，根据 `Content-Length` 再读取请求体，本项目没有实现（源码注释中也说明只考虑了 GET 请求）。
+5. **“先死后活”**：一种循序渐进的写法，先把功能写死跑通（比如固定的响应头），再逐步改成灵活的写法。
 
 示例代码：`tomcat/http/HspRequest.java`
 
@@ -457,7 +457,7 @@ outputStream.flush();
 outputStream.close();
 ```
 
-3. 可扩展的方向（老师留的思考）：增加 `setContentType()`、`setStatus()`、`getWriter()` 等方法，让响应头可以动态设置，而不是写死 200 和 `text/html`。
+3. 可扩展的方向（留作思考）：增加 `setContentType()`、`setStatus()`、`getWriter()` 等方法，让响应头可以动态设置，而不是写死 200 和 `text/html`。
 
 示例代码：`tomcat/http/HspResponse.java`
 
@@ -488,7 +488,7 @@ public interface HspServlet {
 }
 ```
 
-老师只保留了 Servlet 生命周期的三个核心方法：`init`（初始化）、`service`（处理请求）、`destroy`（销毁）。“先搭建结构，后面再写内容。”
+这里只保留了 Servlet 生命周期的三个核心方法：`init`（初始化）、`service`（处理请求）、`destroy`（销毁）。“先搭建结构，后面再写内容。”
 
 ### 9.3 HspHttpServlet 抽象类：模板方法模式
 
@@ -593,7 +593,7 @@ public static final ConcurrentHashMap<String, String>
 
 1. 用 `ConcurrentHashMap` 而不是 `HashMap`：容器会被多个处理请求的线程同时访问，`ConcurrentHashMap` 是线程安全的（第 14 章 Map、第 17 章线程同步）。
 2. 容器声明为 `public static final`，在 `HspRequestHandler` 中可以直接用 `HspTomcatV3.servletMapping` 访问。
-3. 源码中还声明了 `sessionMapping`、`filterUrlMapping`、`filterMapping` 三个容器，老师用来说明“真实 Tomcat 还维护了 Session 容器和 Filter 容器”，本项目没有使用。
+3. 源码中还声明了 `sessionMapping`、`filterUrlMapping`、`filterMapping` 三个容器，用来说明“真实 Tomcat 还维护了 Session 容器和 Filter 容器”，本项目没有使用。
 4. **每个 Servlet 只创建一个实例**（单例），所有请求共享它。这和真实 Tomcat 一致，也意味着 Servlet 中不要定义会被修改的成员变量，否则有线程安全问题。
 
 ### 10.3 init()：读取 web.xml 初始化容器
@@ -701,7 +701,7 @@ socket.close();
 1. **静态资源 vs 动态资源**：静态资源（html、css、图片）直接读文件返回；动态资源交给 Servlet 执行代码生成内容。真实 Tomcat 中静态资源由内置的 `DefaultServlet` 处理。
 2. `uri.substring(1)` 去掉开头的 `/`，因为 `readHtml` 拼接的路径 `path` 已经以 `/` 结尾。
 3. `servletName` 为 `null` 时要改成 `""`：**`ConcurrentHashMap` 的 key 和 value 都不能为 `null`**，`get(null)` 会抛 `NullPointerException`（`HashMap` 则允许）。
-4. 老师在注释中预告了 **Filter 机制**：在调用 Servlet 之前，先用 uri 去 `filterUrlMapping` 匹配，匹配上就先调用 Filter 的 `doFilter()`，没匹配上再走 Servlet/静态资源。这就是“过滤、拦截、权限 → Handler → 分发”的思想，后面学 Spring MVC 的拦截器和 `DispatcherServlet` 时会再见到。
+4. 源码注释中预告了 **Filter 机制**：在调用 Servlet 之前，先用 uri 去 `filterUrlMapping` 匹配，匹配上就先调用 Filter 的 `doFilter()`，没匹配上再走 Servlet/静态资源。这就是“过滤、拦截、权限 → Handler → 分发”的思想，后面学 Spring MVC 的拦截器和 `DispatcherServlet` 时会再见到。
 5. 当前的 404 响应的状态行仍然是 `200 OK`，只是内容写着 404；规范做法是状态行写 `HTTP/1.1 404 Not Found`。
 
 示例代码：`tomcat/handler/HspRequestHandler.java`

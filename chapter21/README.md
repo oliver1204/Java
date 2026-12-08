@@ -2,7 +2,7 @@
 
 本章先介绍网络通信的基础概念（IP、域名、端口、协议、TCP/IP 模型、TCP 与 UDP），再学习 Java 中的 `InetAddress`，然后重点掌握基于 **Socket 的 TCP 编程**（字节流、字符流、双向通信、文件上传）和基于 **`DatagramSocket` 的 UDP 编程**，最后完成三道综合作业。网络编程大量用到第 19 章的 IO 流知识。
 
-> 说明：源码中 UDP 示例写死了 IP `192.168.12.1`（老师电脑的 IP），自己运行时要改成本机 IP，或者改用 `InetAddress.getLocalHost()`。文件路径是 Windows 写法（`e:\\...`），需按自己的系统修改。
+> 说明：源码中 UDP 示例写死了 IP `192.168.12.1`（课程演示机器的 IP），自己运行时要改成本机 IP，或者改用 `InetAddress.getLocalHost()`。文件路径是 Windows 写法（`e:\\...`），需按自己的系统修改。
 
 ---
 
@@ -568,7 +568,7 @@ socket.close();
 4. 接收数组 `byte[1024]` 只能装下 1024 字节，超出部分会被截断；一个数据包最大 64K。
 5. 拆包时用 `new String(data, 0, packet.getLength())`，不要用整个数组，否则会带上数组中的空字节。
 6. 发送的数据包里必须写明**目标 IP 和端口**，因为没有连接。
-7. 源码中的 IP `192.168.12.1` 是老师的机器 IP，自己运行时改为本机 IP 或 `InetAddress.getLocalHost()`。
+7. 源码中的 IP `192.168.12.1` 是课程演示机器的 IP，自己运行时改为本机 IP 或 `InetAddress.getLocalHost()`。
 8. 两端端口不能相同（同一台机器上同一端口只能被一个 `DatagramSocket` 绑定）。
 
 示例代码：`udp/UDPReceiverA.java`、`udp/UDPSenderB.java`
@@ -582,7 +582,7 @@ socket.close();
 **要求**：
 
 1. 使用**字符流**的方式，编写一个客户端程序和服务器端程序；
-2. 客户端发送 `"name"`，服务器端接收到后，返回 `"我是韩顺平"`；
+2. 客户端发送 `"name"`，服务器端接收到后，返回 `"我是韩梅梅"`；
 3. 客户端发送 `"hobby"`，服务器端接收到后，返回 `"编写java程序"`；
 4. 不是这两个问题，回复 `"你说的啥子"`。
 
@@ -630,7 +630,7 @@ socket.close();
 2. `new Socket(InetAddress.getLocalHost(), 9999)` 连接服务端；
 3. `outputStream.write(downloadFileName.getBytes())` 发送文件名，**`socket.shutdownOutput()`** 设置写入结束标志；
 4. `StreamUtils.streamToByteArray(new BufferedInputStream(socket.getInputStream()))` 读取服务端返回的文件字节；
-5. 用 `BufferedOutputStream(new FileOutputStream("e:\\" + downloadFileName + ".mp3"))` 写入磁盘（输入"高山流水"得到 `高山流水.mp3`；输入其它名字如"韩顺平"，得到的是内容为无名.mp3 的 `韩顺平.mp3`）；
+5. 用 `BufferedOutputStream(new FileOutputStream("e:\\" + downloadFileName + ".mp3"))` 写入磁盘（输入"高山流水"得到 `高山流水.mp3`；输入其它名字如"韩梅梅"，得到的是内容为无名.mp3 的 `韩梅梅.mp3`）；
 6. 关闭资源。
 
 服务端：

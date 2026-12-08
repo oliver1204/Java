@@ -64,7 +64,7 @@ static 访问修饰符 数据类型 变量名;   // 也可以
 
 ```java
 class A {
-    public static String name = "韩顺平教育";  // 类变量
+    public static String name = "韩梅梅教育";  // 类变量
     private int num = 10;                     // 普通属性/实例变量
 }
 
@@ -305,7 +305,7 @@ args[2] = smith
 
 ```java
 public class Main01 {
-    private static String name = "韩顺平教育";
+    private static String name = "韩梅梅教育";
     private int n1 = 10000;
     public static void hi() { System.out.println("Main01的 hi方法"); }
     public void cry() { System.out.println("Main01的 cry方法"); }
@@ -927,7 +927,7 @@ class G extends E {
 
 abstract class D {                 // 抽象类可以有各种成员
     public int n1 = 10;
-    public static String name = "韩顺平教育";
+    public static String name = "韩梅梅教育";
     public void hi() { System.out.println("hi"); }
     public abstract void hello();
     public static void ok() { System.out.println("ok"); }
@@ -1672,9 +1672,9 @@ class Outer10 {
     private static void cry() { }
 
     static class Inner10 {
-        private static String name = "韩顺平教育";
+        private static String name = "韩梅梅教育";
         public void say() {
-            System.out.println(name + " 外部类name= " + Outer10.name);  // 韩顺平教育 外部类name= 张三
+            System.out.println(name + " 外部类name= " + Outer10.name);  // 韩梅梅教育 外部类name= 张三
             cry();                     // 直接访问外部类私有静态方法
             // System.out.println(n1); // 错误：不能直接访问外部类非静态成员
         }
