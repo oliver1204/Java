@@ -25,7 +25,8 @@
 15. [ResultSet 的问题与封装到 ArrayList](#15-resultset-的问题与封装到-arraylist)
 16. [Apache DBUtils](#16-apache-dbutils)
 17. [BasicDAO 与分层设计](#17-basicdao-与分层设计)
-18. [本章重点回顾](#本章重点回顾)
+18. [面试重点](#面试重点)
+19. [本章重点回顾](#本章重点回顾)
 
 ---
 
@@ -999,6 +1000,308 @@ System.out.println(update > 0 ? "执行成功" : "执行没有影响表");
 4. 日期可以直接传字符串 `"2000-11-11"`，由 MySQL 转换成 date 类型。
 
 示例代码：`dao_/`
+
+---
+
+## 面试重点
+
+> 本节按主题整理 JDBC、事务、连接池、DAO/ORM 相关的常见面试题。【高频】表示几乎必问，【中频】表示常作为追问出现。正文已讲透的内容只给结论并注明“详见上文第 X 节”。
+> 说明：课程使用的是 `mysql-connector-java 5.1.37`，驱动类为 `com.mysql.jdbc.Driver`；**Connector/J 8.x** 起驱动类为 `com.mysql.cj.jdbc.Driver`（旧类名仍可用但已废弃），面试中按新版本回答更稳妥。
+
+### 一、JDBC 基础
+
+### Q1：JDBC 操作数据库的基本步骤？【高频】
+
+1. 加载/注册驱动（JDBC 4.0 起可省略，见 Q2）；
+2. `DriverManager.getConnection(url, user, pwd)` 或 `dataSource.getConnection()` 获取连接；
+3. 创建 `PreparedStatement`，设置参数；
+4. `executeQuery()` / `executeUpdate()` 执行，处理 `ResultSet`；
+5. **反序关闭资源**：`ResultSet` → `Statement` → `Connection`。
+
+推荐用 JDK 7 的 try-with-resources，自动按声明的**相反顺序**关闭：
+
+```java
+String sql = "select id, name from actor where id = ?";
+try (Connection conn = dataSource.getConnection();
+     PreparedStatement ps = conn.prepareStatement(sql)) {
+    ps.setInt(1, 1);
+    try (ResultSet rs = ps.executeQuery()) {
+        while (rs.next()) {
+            System.out.println(rs.getInt("id") + " " + rs.getString("name"));
+        }
+    }
+}
+```
+
+详见上文第 2 节。
+
+### Q2：为什么现在不写 `Class.forName` 也能连上数据库？【高频】
+
+- **JDBC 4.0（JDK 6）** 引入了基于 **SPI** 的驱动自动加载：驱动 jar 中有文件 `META-INF/services/java.sql.Driver`，内容是驱动实现类名（如 `com.mysql.cj.jdbc.Driver`）。
+- `DriverManager` 初始化时用 `ServiceLoader.load(Driver.class)` 扫描所有该文件，逐个加载实现类 → 触发驱动类的 static 块 → `DriverManager.registerDriver(new Driver())`。
+- 这正是**打破双亲委派**的经典案例：`DriverManager` 由 Bootstrap（JDK 9+ 为 Platform）类加载器加载，看不到 classpath 中的驱动，`ServiceLoader` 借助**线程上下文类加载器**完成加载（见第 23 章面试重点 Q17）。
+- 课程中“5.1.6 之后可以不写 `Class.forName`”的原因就在这里（详见上文第 3 节）。
+
+### Q3：`Statement`、`PreparedStatement`、`CallableStatement` 的区别？【高频】
+
+| | `Statement` | `PreparedStatement` | `CallableStatement` |
+| --- | --- | --- | --- |
+| 继承关系 | 父接口 | `extends Statement` | `extends PreparedStatement` |
+| SQL 形式 | 字符串拼接的静态 SQL | 带 `?` 占位符的参数化 SQL | 调用存储过程 `{call proc(?, ?)}` |
+| SQL 注入 | **有风险** | 参数值部分可防注入 | 同 `PreparedStatement` |
+| 性能 | 每次都要解析 SQL | 可复用执行计划（取决于驱动/服务端配置，见 Q6）；适合批处理 | 存储过程在服务端执行 |
+| 可读性 | 引号拼接混乱 | 清晰 | — |
+| 适用 | 执行 DDL、一次性的固定 SQL | **业务 SQL 的首选** | 调用存储过程，支持 `OUT` 参数（`registerOutParameter`） |
+
+详见上文第 5、6 节。
+
+### Q4：什么是 SQL 注入？如何防范？【高频】
+
+- **原理**：把用户输入**直接拼接**进 SQL，输入中的 `'`、`or`、`--`、`;` 等被数据库当成 SQL 语法执行，改变了原 SQL 的语义。课程中的例子：密码输入 `' or '1'='1` 使 where 条件恒真（详见上文第 5 节）。
+- **防范**：
+  1. **参数化查询**：`PreparedStatement` + `?`，参数只会被当作“值”而不是 SQL 语法；MyBatis 用 `#{}`；
+  2. 无法参数化的部分（表名、列名、排序方向）用**白名单**校验；
+  3. **最小权限原则**：应用账号不给 `DROP`、`GRANT` 等权限；
+  4. 输入校验（类型、长度、格式），不把数据库原始报错信息直接返回给前端；
+  5. 使用 Druid 的 `WallFilter`（SQL 防火墙）等作为兜底。
+
+### Q5：用了 `PreparedStatement` 就一定能防住所有 SQL 注入吗？【高频】
+
+**不能**。`?` 只能代替**值**，不能代替 SQL 的结构部分：
+
+| 场景 | 问题 | 正确做法 |
+| --- | --- | --- |
+| `ORDER BY ?`、动态列名、表名 | 用 `setString` 会变成 `order by 'name'`（按常量排序，排序失效）；于是很多人改回拼接，就产生注入 | 用**白名单**映射：前端传 `sortKey`，后端 `Map` 中查出真实列名，`ASC/DESC` 也只允许两个值 |
+| `LIKE` 模糊查询 | `"like '%" + kw + "%'"` 拼接有注入；用 `like ?` + `setString(1, "%" + kw + "%")` 能防注入，但用户输入的 `%`、`_` 仍会被当作**通配符** | `like ?` 参数化，并对 `%`、`_`、`\` 转义（例如 `kw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")`） |
+| `IN (...)` 列表 | 把 `"1,2,3"` 整体 `setString` 不生效，于是拼接 | 按元素个数动态生成 `?, ?, ?` 再逐个 `setXxx`；MyBatis 用 `<foreach>` |
+| 存储过程内部拼接动态 SQL | Java 端参数化了，过程内部 `CONCAT` 后 `EXECUTE` 仍会注入 | 存储过程内部也使用参数化的 `PREPARE ... USING` |
+
+### Q6：`PreparedStatement` 的“预编译”原理是什么？MySQL 中真的预编译了吗？【中频】
+
+- 概念上：SQL 模板先发给数据库解析、生成执行计划，之后只传参数，可以复用执行计划，并且参数不参与语法解析，所以能防注入。
+- **MySQL Connector/J 的实际情况**：默认 `useServerPrepStmts=false`，使用的是**客户端预处理**：驱动在本地把参数**转义**后替换 `?`，拼成完整 SQL 发送（普通的 `COM_QUERY`）。此时**没有服务端预编译**，但因为做了转义，依然能防注入。
+- 开启服务端预编译：URL 加 `useServerPrepStmts=true`，驱动用 `COM_STMT_PREPARE` / `COM_STMT_EXECUTE` 协议；再加 `cachePrepStmts=true`（配合 `prepStmtCacheSize`、`prepStmtCacheSqlLimit`）缓存 `PreparedStatement`，否则每次 `prepareStatement` 都会重新 prepare，反而多一次网络往返。
+- 结论：是否真的提升性能取决于驱动配置；**防注入是 `PreparedStatement` 最确定的收益**。
+
+### Q7：`ResultSet` 有哪些类型？【中频】
+
+`conn.createStatement(resultSetType, resultSetConcurrency)` / `prepareStatement(sql, type, concurrency)`：
+
+| 参数 | 取值 | 含义 |
+| --- | --- | --- |
+| 类型 | `TYPE_FORWARD_ONLY`（默认） | 只能 `next()` 向前移动 |
+| | `TYPE_SCROLL_INSENSITIVE` | 可滚动（`previous`、`absolute`、`last`），对其他事务的修改不敏感 |
+| | `TYPE_SCROLL_SENSITIVE` | 可滚动，理论上能反映数据库的修改（取决于驱动支持） |
+| 并发性 | `CONCUR_READ_ONLY`（默认） | 只读 |
+| | `CONCUR_UPDATABLE` | 可通过 `rs.updateXxx()` + `rs.updateRow()` 修改数据 |
+
+另外：`ResultSet` 依赖连接，**连接关闭后不能再使用**，所以要先封装到 JavaBean 集合（详见上文第 4、15 节）。
+
+### Q8：大数据量查询如何避免 OOM？深分页怎么优化？【高频】
+
+**问题**：MySQL Connector/J 默认会把**整个结果集一次性读入客户端内存**，查询百万行数据容易 OOM。
+
+| 方案 | 写法 | 说明 |
+| --- | --- | --- |
+| **流式读取** | `conn.prepareStatement(sql, TYPE_FORWARD_ONLY, CONCUR_READ_ONLY)` + `ps.setFetchSize(Integer.MIN_VALUE)` | 驱动逐行从网络读取。读取期间这个连接**不能执行其他 SQL**，必须读完或关闭 `ResultSet` |
+| **游标读取** | URL 加 `useCursorFetch=true` + `ps.setFetchSize(1000)` | 服务端游标，每次取 N 行（基于服务端预处理） |
+| **分页** | `limit offset, size` | 简单，但**深分页**时 `limit 1000000, 10` 要扫描并丢弃前 100 万行，越翻越慢 |
+
+**深分页优化**：
+
+```sql
+-- 1. 游标/键集分页（推荐）：记住上一页最后一条的 id
+select * from orders where id > #{lastId} order by id limit 10;
+
+-- 2. 延迟关联：先在覆盖索引上找 id，再回表
+select o.* from orders o
+join (select id from orders order by id limit 1000000, 10) t on o.id = t.id;
+```
+
+### Q9：资源为什么要按 `ResultSet → Statement → Connection` 的顺序关闭？【中频】
+
+- 依赖关系：`ResultSet` 依赖 `Statement`，`Statement` 依赖 `Connection`，先关“下游”再关“上游”。
+- 规范规定：关闭 `Statement` 会自动关闭它的 `ResultSet`；关闭 `Connection` 会释放其上的资源。
+- **但在连接池中**，`conn.close()` 只是归还连接，物理连接没断，未关闭的 `Statement`/`ResultSet` 可能一直占用客户端和服务端资源（游标、内存）。因此**每个资源都要显式关闭**，推荐 try-with-resources；手动关闭时每个 `close` 要单独 try-catch，避免前一个抛异常导致后面的不关闭。
+
+### 二、事务
+
+### Q10：什么是事务？ACID 分别是什么？InnoDB 如何保证？【高频】
+
+| 特性 | 含义 | InnoDB 的实现手段 |
+| --- | --- | --- |
+| **A** 原子性 | 事务中的操作要么全部成功，要么全部回滚 | **undo log**（记录修改前的数据，用于回滚） |
+| **C** 一致性 | 事务前后数据满足完整性约束（如转账前后总额不变） | 由 A、I、D 共同保证，加上应用层的业务逻辑 |
+| **I** 隔离性 | 并发事务之间互不干扰 | **锁**（行锁、间隙锁、临键锁）+ **MVCC** |
+| **D** 持久性 | 提交后的修改永久保存，宕机也不丢 | **redo log**（WAL，先写日志再刷盘）+ 双写缓冲 |
+
+一致性是目的，原子性、隔离性、持久性是手段。课程中的转账示例详见上文第 9 节。
+
+### Q11：事务隔离级别有哪些？分别解决什么问题？MySQL 默认是哪个？【高频】
+
+| 隔离级别 | 脏读 | 不可重复读 | 幻读 | JDBC 常量 |
+| --- | --- | --- | --- | --- |
+| 读未提交 READ UNCOMMITTED | 可能 | 可能 | 可能 | `TRANSACTION_READ_UNCOMMITTED` |
+| 读已提交 READ COMMITTED | 解决 | 可能 | 可能 | `TRANSACTION_READ_COMMITTED` |
+| **可重复读 REPEATABLE READ** | 解决 | 解决 | 可能（InnoDB 大部分情况可避免） | `TRANSACTION_REPEATABLE_READ` |
+| 串行化 SERIALIZABLE | 解决 | 解决 | 解决 | `TRANSACTION_SERIALIZABLE` |
+
+- **脏读**：读到其他事务**未提交**的数据；
+- **不可重复读**：同一事务内两次读**同一行**，结果不同（被别的事务**修改**并提交）；
+- **幻读**：同一事务内两次按**同一条件**查询，记录**条数**不同（被别的事务**插入/删除**并提交）。
+- **默认级别**：MySQL InnoDB 默认 **REPEATABLE READ**；Oracle、SQL Server、PostgreSQL 默认 READ COMMITTED。
+- InnoDB 在 RR 下：**快照读**（普通 select）靠 MVCC 的一致性视图避免幻读；**当前读**（`select ... for update`、update、delete）靠**临键锁（Next-Key Lock）**避免幻读。但并不是绝对的：事务 A 快照读后，B 插入并提交，A 再 `update` 这些新行（当前读）后再快照读，就会看到它们。
+- JDBC 中设置：`conn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED)`，要在事务开始前调用。
+
+### Q12：JDBC 如何控制事务？`Savepoint` 是什么？【中频】
+
+```java
+Connection conn = dataSource.getConnection();
+Savepoint sp = null;
+try {
+    conn.setAutoCommit(false);                 // 1. 关闭自动提交 = 开启事务
+    insertOrder(conn);
+    sp = conn.setSavepoint("afterOrder");      // 2. 设置保存点
+    deductPoints(conn);                        // 积分扣减失败不影响下单
+    conn.commit();                             // 3. 提交
+} catch (Exception e) {                        // 注意捕获 Exception，而不仅是 SQLException
+    if (sp != null) {
+        conn.rollback(sp);                     // 只回滚到保存点
+        conn.commit();                         // 保存点之前的操作仍需提交
+    } else {
+        conn.rollback();                       // 回滚整个事务
+    }
+} finally {
+    conn.setAutoCommit(true);                  // 连接池复用，恢复默认状态
+    conn.close();
+}
+```
+
+要点：事务绑定在**同一个 `Connection`** 上；`Savepoint` 用于**部分回滚**，Spring 的 `Propagation.NESTED` 嵌套事务底层就是保存点。课程示例中 `catch (SQLException e)` 捕获不到 `1 / 0` 的问题详见上文第 9 节。
+
+### Q13：Spring 的 `@Transactional` 与 JDBC 事务是什么关系？【中频】
+
+- 本质仍是 JDBC 事务：`DataSourceTransactionManager` 在方法开始时从连接池取连接、`setAutoCommit(false)`，方法正常结束 `commit()`，异常 `rollback()`。
+- 同一事务内的多个 DAO 方法如何用同一个连接？—— Spring 用 `TransactionSynchronizationManager` 把 `Connection` 绑定到 **`ThreadLocal`** 上，`JdbcTemplate` / MyBatis 取连接时优先拿当前线程绑定的连接。
+- 常见失效场景：默认只对 `RuntimeException` 和 `Error` 回滚（受检异常需 `rollbackFor = Exception.class`）；同一个类内部方法**自调用**不走代理；方法非 public（Spring 6.0 之前，基于类的代理只支持 public 方法，6.0 起也支持 protected 和包可见方法）；异常被 catch 吞掉；多线程中操作（`ThreadLocal` 不共享连接）。
+
+### 三、批处理
+
+### Q14：JDBC 批处理怎么用？`rewriteBatchedStatements` 有什么作用？【中频】
+
+- 用法：`addBatch()` → `executeBatch()` → `clearBatch()`，配合 `PreparedStatement` 和手动事务效果最好（详见上文第 10 节）。
+- **MySQL 必须**在 URL 中加 `rewriteBatchedStatements=true`，否则 Connector/J 仍然逐条发送；开启后驱动把多条 `insert` 改写为一条多值 `insert into t values (...), (...), ...`，大幅减少网络往返。
+- 注意：
+  1. 改写后的 SQL 长度受服务端 `max_allowed_packet` 限制，驱动会自动按该值拆分；
+  2. 开启改写后 `executeBatch()` 返回的 `int[]` 中可能是 `Statement.SUCCESS_NO_INFO`（-2），不能依赖它判断每条影响的行数；
+  3. 批次大小一般取 500～1000，过大占内存、过小效果差；
+  4. MyBatis-Plus 的 `saveBatch` 等底层也依赖这个参数才能真正批量。
+
+### 四、连接池
+
+### Q15：为什么要用数据库连接池？原理是什么？【高频】
+
+- **原因**：建立物理连接要经过 TCP 三次握手、MySQL 认证握手、分配会话资源，开销大（课程实测 5000 次连接约 7 秒）；连接数不受控还可能 `Too many connections`（详见上文第 11 节）。
+- **原理**：启动时预先创建一批连接放入池中；`getConnection()` 从池中**借出**，`close()` 时**归还**；池满时请求进入等待队列，超时报错；后台线程负责空闲连接回收、有效性检测、补充最小空闲连接（详见上文第 12 节）。
+- **好处**：资源复用、响应更快、统一管理连接数（保护数据库）、可以做监控和泄漏检测。
+
+### Q16：连接池有哪些核心参数？怎么设置？【高频】
+
+| 含义 | Druid | HikariCP（括号内为默认值） | 建议 |
+| --- | --- | --- | --- |
+| 初始连接数 | `initialSize` | 无此参数，启动时填充到 `minimumIdle` | — |
+| 最大连接数 | `maxActive` | `maximumPoolSize`（10） | 不是越大越好，见下方公式 |
+| 最小空闲数 | `minIdle` | `minimumIdle`（等于 `maximumPoolSize`） | HikariCP 官方建议不设置，做成固定大小的池 |
+| 获取连接最大等待时间 | `maxWait`（毫秒） | `connectionTimeout`（30000 ms） | 超时快速失败，避免请求堆积 |
+| 有效性检测 SQL | `validationQuery`（如 `select 1`） | `connectionTestQuery` | 支持 JDBC4 的驱动下 HikariCP 建议不设，用 `Connection.isValid()` |
+| 检测时机 | `testWhileIdle`、`testOnBorrow`、`testOnReturn` | 借出时自动检测 | Druid 一般只开 `testWhileIdle=true`，`testOnBorrow` 每次借出都检测、影响性能 |
+| 空闲回收 | `timeBetweenEvictionRunsMillis`、`minEvictableIdleTimeMillis` | `idleTimeout`（600000 ms） | — |
+| 连接最大存活时间 | `phyTimeoutMillis`（物理连接超时） | `maxLifetime`（1800000 ms） | 要比数据库 `wait_timeout`（MySQL 默认 28800 秒）短，避免拿到被服务端断开的连接 |
+| 泄漏检测 | `removeAbandoned`、`removeAbandonedTimeout`、`logAbandoned` | `leakDetectionThreshold`（0，关闭） | 见 Q19 |
+
+**连接池是不是越大越好？** 不是。数据库能真正并行执行的线程数受 CPU 核数和磁盘限制，连接过多会导致上下文切换、锁竞争加剧，反而变慢。HikariCP 文档《About Pool Sizing》给出的经验公式：`连接数 = (CPU 核数 × 2) + 有效磁盘数`，再结合压测调整；还要注意**所有应用实例的连接数之和**不能超过数据库的 `max_connections`。
+
+### Q17：主流连接池有哪些？HikariCP 为什么快？【高频】
+
+| 连接池 | 特点 |
+| --- | --- |
+| C3P0 | 老牌，Hibernate 早期内置，代码老旧、性能较差，基本不再用于新项目 |
+| DBCP / DBCP2 | Apache Commons 项目，Tomcat 曾基于它；DBCP 1.x 性能一般 |
+| **Druid** | 阿里开源，强项是**监控**（SQL 执行统计、慢 SQL、Web 监控页）和**扩展**（`WallFilter` 防注入、`ConfigFilter` 加密密码），国内使用广泛 |
+| **HikariCP** | 以**性能和精简**著称，**Spring Boot 2.0 起默认连接池** |
+
+HikariCP 快的原因：
+
+1. **字节码精简**：用 Javassist 生成代理类，并让 JIT 更容易内联（例如用 `invokestatic` 代替 `invokevirtual` 调用代理工厂）；
+2. **`FastList` 代替 `ArrayList`**：存放 `Statement` 的列表去掉了范围检查，删除时**从尾部开始遍历**（Statement 通常后开先关）；
+3. **`ConcurrentBag`**：无锁化的连接容器，借连接时优先从当前线程的 `ThreadLocal` 列表中取，减少竞争；
+4. 代码量小、逻辑简单，对 CPU 缓存友好。
+
+选型参考：追求性能、Spring Boot 默认用 HikariCP；需要强监控、SQL 防火墙时可选 Druid。
+
+### Q18：从连接池拿到的连接，调用 `close()` 为什么不会真正断开？【高频】
+
+- 连接池返回的不是驱动的原生连接，而是**包装/代理对象**（Druid 为 `DruidPooledConnection`，HikariCP 为 `HikariProxyConnection`），它们重写了 `close()`：把连接放回池中，物理连接保持不变——这是**代理/装饰器模式 + 多态**（详见上文第 14 节）。
+- 归还时要处理连接状态：HikariCP 会把被修改过的 `autoCommit`、事务隔离级别、`readOnly`、`catalog` 等**重置**为默认值，并回滚未提交的事务；但不要假设所有连接池都会自动重置，自己修改的状态最好自己恢复。
+- 所以使用连接池时**必须调用 `close()`**，否则就是连接泄漏。
+
+### Q19：什么是连接泄漏？如何排查？【高频】
+
+- **现象**：活跃连接数只增不减，最终 `getConnection()` 等待超时。HikariCP 报 `Connection is not available, request timed out after 30000ms`；Druid 报 `wait millis ..., active ..., maxActive ...`。
+- **常见原因**：
+  1. 异常路径没有关闭连接（`close` 没写在 finally 中，或没用 try-with-resources）；
+  2. 长事务、慢 SQL 长时间占用连接；
+  3. 流式查询的 `ResultSet` 未关闭；
+  4. 手动 `DataSourceUtils.getConnection()` 后忘记释放。
+- **排查手段**：
+  1. HikariCP 设置 `leakDetectionThreshold`（如 60000 ms），超过阈值未归还会打印**借出连接时的堆栈**，直接定位代码；
+  2. Druid 开启 `removeAbandoned=true` + `logAbandoned=true`，或在监控页查看活跃连接和 SQL；
+  3. 数据库端 `show processlist` 查看长时间 `Sleep` 或执行中的连接；
+  4. 监控连接池指标（活跃数、等待线程数），配合 `jstack` 查看线程卡在哪里。
+
+### 五、DAO 与 ORM
+
+### Q20：什么是 DAO 模式？为什么要分层？【中频】
+
+- **DAO（Data Access Object）**：把对某张表的增删改查封装到一个类中，业务层只调用 DAO 的方法，不直接写 JDBC 代码。课程中的 `BasicDAO<T>` 抽取通用方法，`ActorDAO extends BasicDAO<Actor>` 处理具体表（详见上文第 17 节）。
+- **典型分层**：`view/controller` → `service`（业务逻辑、事务边界）→ `dao/mapper`（数据访问）→ 数据库；`domain/entity` 贯穿各层，`utils` 提供工具。
+- **好处**：职责单一、解耦（更换数据库或 ORM 框架只需改 DAO 层）、便于复用和单元测试（可以 mock DAO）。
+- 追问：**事务应该加在 service 层**，因为一个业务操作通常跨多个 DAO 方法。
+
+### Q21：Apache DBUtils、MyBatis、Hibernate/JPA 有什么区别？【中频】
+
+| | 原生 JDBC | Apache DBUtils / Spring `JdbcTemplate` | MyBatis | Hibernate / JPA |
+| --- | --- | --- | --- | --- |
+| 定位 | 底层 API | 对 JDBC 的轻量封装 | **半自动 ORM**：SQL 映射框架 | **全自动 ORM** |
+| SQL | 手写 | 手写 | 手写在 XML/注解中，SQL 与代码分离 | 一般由框架生成（也支持 JPQL、原生 SQL） |
+| 结果映射 | 手动 `rs.getXxx` | `BeanListHandler` 等反射封装 | `resultMap`，支持关联映射 | 实体自动映射，支持懒加载、级联 |
+| 优点 | 灵活、性能可控 | 简单，消除样板代码 | SQL 可控、易优化，动态 SQL 强大，学习成本低 | 开发效率高、数据库无关、有一二级缓存 |
+| 缺点 | 样板代码多 | 没有动态 SQL、缓存等高级功能 | 需要手写 SQL，数据库移植性一般 | 复杂 SQL 难优化，学习曲线陡，容易出现 N+1 查询 |
+
+国内互联网项目以 MyBatis（及 MyBatis-Plus）为主。DBUtils 原理详见上文第 16 节。
+
+### Q22：MyBatis 中 `#{}` 和 `${}` 的区别？【高频】
+
+| | `#{}` | `${}` |
+| --- | --- | --- |
+| 处理方式 | 解析为 `?`，通过 `PreparedStatement.setXxx` 设置参数 | **直接字符串替换**，原样拼进 SQL |
+| SQL 注入 | 可以防止 | **有注入风险** |
+| 引号 | 字符串参数自动按值处理，不需要手写引号 | 需要自己处理引号 |
+| 使用场景 | 绝大多数参数值 | 动态表名、列名、`order by` 字段等**无法用占位符**的地方，必须配合白名单校验 |
+
+这与 Q5 是同一个原理：`#{}` 对应 `PreparedStatement` 的参数，`${}` 对应 `Statement` 的拼接。
+
+### Q23：JDBC 和连接池中用到了哪些设计模式？【中频】
+
+| 模式 | 体现 |
+| --- | --- |
+| **面向接口 / 桥接** | JDBC 定义 `Connection`、`Statement` 等接口，各数据库厂商提供实现，应用代码不依赖具体数据库（详见上文第 1 节） |
+| **工厂** | `DriverManager.getConnection()`、`DataSource.getConnection()`、`conn.prepareStatement()` 都是创建对象的工厂方法；`DruidDataSourceFactory` |
+| **代理 / 装饰器** | 连接池的连接包装类重写 `close()`；Druid 的 Filter 链拦截 SQL 做统计 |
+| **SPI / 策略** | `ServiceLoader` 加载驱动，运行时选择不同的 `Driver` 实现 |
+| **模板方法 / 回调** | Spring `JdbcTemplate` 固定“获取连接 → 执行 → 处理异常 → 释放资源”流程，变化部分由 `RowMapper` 回调提供；DBUtils 的 `ResultSetHandler` 类似 |
+| **单例** | 连接池对象全局只创建一份（课程中放在 static 代码块） |
+| **对象池** | 连接池本身就是对象池模式 |
 
 ---
 

@@ -603,6 +603,224 @@ System.out.println("id=003 " + dao.get("003"));   // milan
 
 ---
 
+## 面试重点
+
+> 本模块按主题汇总本章相关的常见 Java 面试题，标注【高频】/【中频】。基础语法上文已有的只做提炼，并注明“详见上文第 X 节”。
+
+### （一）泛型基础
+
+### Q1：什么是泛型？泛型有什么作用？【高频】
+
+- 泛型（JDK 5 引入）即**参数化类型**：把类型当作参数，在定义类、接口、方法时不指定具体类型，使用时再确定（上文 2.1）。
+- 作用：
+  1. **编译期类型检查**：把类型错误从运行期的 `ClassCastException` 提前到编译期；
+  2. **消除强制类型转换**：取出元素不用手动向下转型，代码更简洁（转型由编译器自动插入）；
+  3. **代码复用**：一套代码适用于多种类型（如集合框架、`Comparator<T>`、上文第十节的 `DAO<T>`）；
+  4. 提高可读性，`List<User>` 一眼就能看出存放的是什么。
+
+### Q2：什么是类型擦除？擦除后会变成什么？【高频】
+
+- Java 的泛型是**伪泛型**，只在编译期有效：`javac` 完成类型检查后，会把泛型信息**擦除**，生成的字节码中不再有类型参数（这是为了兼容 JDK 5 之前的代码）。
+- 擦除规则：
+  - 无界类型参数 `T` 擦除为 `Object`；
+  - 有上界的 `T extends Number` 擦除为 `Number`；多个上界 `T extends Number & Comparable<T>` 擦除为**第一个**上界 `Number`；
+  - 在使用泛型值的地方由编译器**自动插入强制类型转换**。
+
+```java
+List<String> l1 = new ArrayList<>();
+List<Integer> l2 = new ArrayList<>();
+System.out.println(l1.getClass() == l2.getClass()); // true：运行时都是 ArrayList
+
+// 编译后大致相当于：
+// List l1 = new ArrayList();
+// String s = (String) l1.get(0);   // 编译器插入的转型
+```
+
+- 对比：C# 的泛型在运行时保留类型信息（真泛型），C++ 模板则为每种类型生成一份代码。
+
+### Q3：类型擦除会带来哪些限制？【高频】
+
+1. **不能 `new T()`**：运行时不知道 `T` 是什么类型（可以传入 `Class<T>` 用反射 `clazz.getDeclaredConstructor().newInstance()` 创建，或传入 `Supplier<T>`）；
+2. **不能创建泛型数组**：`new T[10]`、`new List<String>[10]` 都编译错误（见 Q4）；
+3. **不能对参数化类型使用 `instanceof`**：`obj instanceof List<String>` 错误，只能写 `obj instanceof List<?>` 或 `obj instanceof List`；
+4. **不能用基本类型作类型实参**（见 Q11）；
+5. **静态成员不能使用类的类型参数**（见 Q10）；
+6. **不能用 `List<String>.class`**，只有 `List.class`；
+7. **擦除后签名相同的方法不能重载**（见 Q12）；
+8. **泛型类不能继承 `Throwable`**，`catch` 中也不能捕获类型参数 `T`；
+9. 原始类型与泛型混用可能出现**堆污染**（heap pollution），运行时在意想不到的地方抛 `ClassCastException`。
+
+### Q4：为什么不能创建泛型数组？【中频】
+
+- 数组是**协变**的（`String[]` 是 `Object[]` 的子类）且运行时会检查元素类型（`ArrayStoreException`）；而泛型是**不变**的且运行时被擦除。两者结合会破坏类型安全：
+
+```java
+// 假设允许：
+List<String>[] arr = new List<String>[1];   // 实际编译错误
+Object[] objs = arr;                         // 数组协变，合法
+objs[0] = Arrays.asList(1);                  // 运行时只知道是 List，检查通过
+String s = arr[0].get(0);                    // ClassCastException，编译器却无法发现
+```
+
+- 替代方案：用 `List<List<String>>` 代替数组；或 `(T[]) new Object[n]`（`ArrayList` 内部就是用 `Object[]`）；需要真实类型的数组时用 `(T[]) Array.newInstance(clazz, n)`。
+- 上文 5.2 中“泛型数组不能初始化”就是这个原因；可以**声明** `T[] arr`，但不能 `new T[]`。
+
+### Q5：什么是桥方法（bridge method）？【中频】
+
+- 类型擦除后，子类重写泛型父类/接口的方法时，方法签名可能对不上，编译器会自动生成一个**桥方法**来保证多态正常工作。
+
+```java
+class MyComparator implements Comparator<String> {
+    @Override
+    public int compare(String a, String b) { return a.compareTo(b); }
+}
+// 接口擦除后是 compare(Object, Object)，而类中只有 compare(String, String)，
+// 编译器自动生成桥方法：
+// public int compare(Object a, Object b) { return compare((String) a, (String) b); }
+```
+
+- 桥方法由编译器生成，带有 `ACC_BRIDGE`、`ACC_SYNTHETIC` 标志，可通过 `Method.isBridge()` 判断；用 `javap -c` 反编译可以看到。
+
+### Q6：泛型擦除了，为什么还能在运行时拿到泛型的实际类型？【中频】
+
+- 擦除的是**字节码指令中的**类型信息，但类、字段、方法的**声明**中的泛型签名会保存在 class 文件的 `Signature` 属性中，可以通过反射读取：
+  - `Class.getGenericSuperclass()` / `getGenericInterfaces()`：获取父类/接口的泛型参数；
+  - `Field.getGenericType()`、`Method.getGenericReturnType()` / `getGenericParameterTypes()`；
+  - 返回值是 `ParameterizedType` 时，调用 `getActualTypeArguments()` 拿到实际类型。
+- 但**局部变量** `new ArrayList<String>()` 这种对象本身的类型参数是拿不到的。
+- 常用技巧——**匿名子类捕获类型**（Gson 的 `TypeToken`、Jackson 的 `TypeReference`、Spring 的 `ParameterizedTypeReference` 都是这个原理）：
+
+```java
+abstract class TypeRef<T> {
+    final Type type;
+    protected TypeRef() {
+        // 匿名子类的父类是 TypeRef<List<User>>，这个信息被写进了子类的 class 文件
+        ParameterizedType pt = (ParameterizedType) getClass().getGenericSuperclass();
+        this.type = pt.getActualTypeArguments()[0];
+    }
+}
+Type t = new TypeRef<List<User>>() {}.type;   // 注意末尾的 {}：创建匿名子类
+// Gson：new Gson().fromJson(json, new TypeToken<List<User>>(){}.getType());
+```
+
+- 上文第十节的泛型 DAO 在实际项目中（如 `BaseDao<T>`）也常用 `getGenericSuperclass()` 获取实体类型。
+
+### （二）通配符
+
+### Q7：`<? extends T>` 和 `<? super T>` 的区别？什么是 PECS 原则？【高频】
+
+（接收范围和读写限制详见上文 8.2）
+
+| | `<? extends T>`（上界通配符） | `<? super T>`（下界通配符） |
+| --- | --- | --- |
+| 能接收 | `T` 及其子类的泛型 | `T` 及其父类的泛型 |
+| 读取 | 可以，按 `T` 接收 | 只能按 `Object` 接收 |
+| 写入 | 除 `null` 外**不能写** | 可以写入 `T` 及其子类对象 |
+| 角色 | **生产者**（只从中取数据） | **消费者**（只往里放数据） |
+
+- **PECS：Producer Extends, Consumer Super**（出自《Effective Java》）。典型例子是 `Collections.copy`：
+
+```java
+public static <T> void copy(List<? super T> dest, List<? extends T> src)
+// src 是生产者（只读）用 extends，dest 是消费者（只写）用 super
+```
+
+- 为什么 `<? extends T>` 不能 add：`List<? extends Number>` 可能实际是 `List<Integer>` 也可能是 `List<Double>`，编译器无法确定，放什么都可能不安全；而 `List<? super Integer>` 实际可能是 `List<Integer>`/`List<Number>`/`List<Object>`，放 `Integer` 总是安全的。
+- 既要读又要写时，不要用通配符，直接用 `List<T>`。
+
+### Q8：`List<?>`、`List<Object>`、原始类型 `List` 有什么区别？【中频】
+
+| | 原始类型 `List` | `List<Object>` | `List<?>` |
+| --- | --- | --- | --- |
+| 含义 | 不使用泛型，放弃类型检查（为兼容老代码保留） | 元素类型就是 `Object` | 某种**未知**的具体类型 |
+| 能否接收 `List<String>` | 可以（会有 unchecked 警告） | **不可以**（泛型不具备继承性，上文 8.1） | 可以 |
+| 能否 `add` | 任何对象都能放（不安全） | 任何对象都能放 | 除 `null` 外不能放 |
+| 读取 | `Object` | `Object` | `Object` |
+| 类型安全 | 不安全 | 安全 | 安全 |
+
+- 结论：新代码不要使用原始类型；只读、不关心元素类型时用 `List<?>`。
+- 原始类型的危害示例：
+
+```java
+List<String> strs = new ArrayList<>();
+List raw = strs;          // 原始类型可以接收
+raw.add(123);             // 只有警告，编译通过
+String s = strs.get(0);   // 运行时 ClassCastException
+```
+
+### （三）泛型类与泛型方法
+
+### Q9：泛型方法和泛型类有什么区别？【中频】
+
+（语法详见上文第五、七节）
+
+- **泛型类**：类型参数声明在类名后 `class Box<T>`，在**创建对象**时确定，作用于整个类的实例成员；
+- **泛型方法**：类型参数声明在返回值前 `public <E> void m(E e)`，在**调用方法**时确定（通常由编译器根据实参自动推断，也可以显式写 `obj.<String>m("a")`），作用范围仅限该方法；可以定义在普通类中，也可以是静态方法。
+- 只**使用**了类的泛型、自己没有声明 `<T>` 的方法不是泛型方法（上文 7.2）。
+- 泛型方法的类型参数与类的同名时，方法的会遮蔽类的，应避免同名。
+
+### Q10：为什么静态方法/静态变量不能使用类的泛型参数？【高频】
+
+- 类的类型参数是在**创建对象时**才确定的（`new Box<String>()`、`new Box<Integer>()` 可以各不相同），而静态成员属于**类本身**，在类加载时就存在，被所有实例共享，不依赖任何对象，因此无法知道 `T` 是什么。
+- 而且擦除后所有 `Box<X>` 共用同一个 `Box.class`，静态变量只有一份，不可能同时是 `String` 和 `Integer`。
+- 解决：静态方法可以**自己声明**类型参数，成为静态泛型方法：
+
+```java
+class Box<T> {
+    // static T value;                   // 错误
+    // public static void m(T t) {}      // 错误
+    public static <E> void m(E e) {}     // 正确：静态泛型方法，E 与类的 T 无关
+}
+```
+
+### Q11：为什么基本数据类型不能作为泛型的类型实参？【中频】
+
+- 类型擦除后类型参数会变成 `Object`（或上界），而 `int`、`double` 等基本类型不是 `Object` 的子类，无法存放。
+- 所以只能写 `List<Integer>`，不能写 `List<int>`（上文第三节），存取时依赖自动装箱/拆箱，有一定性能和内存开销。
+- 对性能敏感的场景可以使用基本类型专用的 API，如 `IntStream`、`IntFunction`、`OptionalInt`，或第三方的原始类型集合库。
+
+### Q12：泛型方法能否根据类型参数重载？【中频】
+
+- **不能**。擦除后两个方法签名相同，编译报错（name clash: have the same erasure）：
+
+```java
+public void print(List<String> list) {}
+public void print(List<Integer> list) {}   // 编译错误：擦除后都是 print(List)
+```
+
+- 解决：改用不同的方法名，或使用一个泛型方法 `public <T> void print(List<T> list)`。
+
+### （四）JUnit
+
+### Q13：JUnit 常用注解有哪些？JUnit 4 和 JUnit 5 有什么区别？【中频】
+
+（本章使用的是 JUnit 5，见上文第九节）
+
+| 作用 | JUnit 4（`org.junit`） | JUnit 5（`org.junit.jupiter.api`） |
+| --- | --- | --- |
+| 标记测试方法 | `@Test` | `@Test` |
+| 每个测试方法**前**执行 | `@Before` | `@BeforeEach` |
+| 每个测试方法**后**执行 | `@After` | `@AfterEach` |
+| 所有测试前执行一次（`static` 方法） | `@BeforeClass` | `@BeforeAll` |
+| 所有测试后执行一次（`static` 方法） | `@AfterClass` | `@AfterAll` |
+| 忽略/禁用测试 | `@Ignore` | `@Disabled` |
+| 期望抛出异常 | `@Test(expected = XxxException.class)` | `assertThrows(XxxException.class, () -> ...)` |
+| 超时 | `@Test(timeout = 1000)` | `@Timeout` 或 `assertTimeout(...)` |
+| 扩展机制 | `@RunWith`、`@Rule` | `@ExtendWith` |
+| 分组/标签 | `@Category` | `@Tag` |
+| 显示名称 | 无 | `@DisplayName` |
+| 参数化测试 | `@RunWith(Parameterized.class)` | `@ParameterizedTest` + `@ValueSource`/`@CsvSource` 等 |
+| 嵌套测试 | 无 | `@Nested` |
+
+- 其他区别：
+  - JUnit 5 由三部分组成：**JUnit Platform**（测试运行平台）+ **JUnit Jupiter**（新的编程模型和扩展模型）+ **JUnit Vintage**（兼容运行 JUnit 3/4 的测试）；
+  - JUnit 4 要求测试类和方法必须是 `public`，JUnit 5 允许包访问权限；
+  - JUnit 5 需要 Java 8+，支持 Lambda 断言，如 `assertAll` 分组断言；
+  - 断言类：JUnit 4 是 `org.junit.Assert`，JUnit 5 是 `org.junit.jupiter.api.Assertions`。
+- 测试方法要求：返回值为 `void`，且（普通 `@Test` 方法）无参数。
+
+---
+
 ## 本章重点回顾
 
 - [ ] 传统集合的两个问题：不能约束元素类型、遍历需要向下转型。

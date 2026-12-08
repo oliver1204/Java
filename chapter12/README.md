@@ -748,6 +748,259 @@ D
 
 ---
 
+## 面试重点
+
+> 本模块汇总与异常相关的常见 Java 面试题，不局限于课程源码。【高频】表示几乎必问，【中频】表示经常出现或作为追问。
+
+### （一）异常体系
+
+### Q1：说一下 Java 的异常体系【高频】
+
+- 顶层是 `java.lang.Throwable`，只有它及其子类的对象才能被 `throw` / `catch`。下面分为两支（详见上文第二节体系图）：
+  - **`Error`**：JVM 层面的严重问题，程序一般无法处理，也不应该捕获。如 `OutOfMemoryError`、`StackOverflowError`（都是 `VirtualMachineError` 的子类）、`NoClassDefFoundError`、`ExceptionInInitializerError`。
+  - **`Exception`**：程序可以处理的异常，又分为：
+    - **运行时异常（unchecked）**：`RuntimeException` 及其子类；
+    - **编译时异常（checked）**：`Exception` 中除 `RuntimeException` 体系外的其他异常。
+- `Throwable` 的常用方法：`getMessage()`、`toString()`（类名 + message）、`printStackTrace()`、`getCause()`、`getStackTrace()`、`addSuppressed()` / `getSuppressed()`（JDK 7）。
+
+### Q2：Error 和 Exception 有什么区别？【高频】
+
+| 对比项 | `Error` | `Exception` |
+| --- | --- | --- |
+| 含义 | 系统级 / JVM 级的严重错误 | 程序级别的异常情况 |
+| 能否恢复 | 一般无法恢复 | 大多可以捕获后恢复或处理 |
+| 是否应该捕获 | 不应该（语法上可以） | 应该按需处理 |
+| 编译器检查 | 属于 unchecked，不检查 | `RuntimeException` 不检查，其余检查 |
+| 例子 | `OutOfMemoryError`、`StackOverflowError`、`NoClassDefFoundError` | `IOException`、`SQLException`、`NullPointerException` |
+
+### Q3：checked 异常和 unchecked 异常的区别？【高频】
+
+- **unchecked**：`RuntimeException` 及其子类 + `Error` 及其子类。编译器不强制处理，多由程序逻辑错误引起，应该通过修改代码避免（比如判空），而不是到处 `try-catch`。
+- **checked**：其余 `Exception`。编译器强制要求 `try-catch` 或 `throws`，多由外部环境引起（文件、网络、数据库），调用者有机会恢复。
+- 对比表详见上文“体系图小结”。
+- **延伸**：checked 异常的争议——强制处理导致大量空 `catch` 或层层 `throws`，并且与 Lambda / Stream 配合不友好（函数式接口的方法没有声明 checked 异常）。所以 Spring 等框架倾向于把 checked 异常包装成 unchecked 异常（如 `SQLException` → `DataAccessException`）。Kotlin、C# 等语言则没有 checked 异常。
+
+### Q4：说出几个常见的异常【高频】
+
+| 类别 | 异常 | 常见原因 |
+| --- | --- | --- |
+| 运行时异常 | `NullPointerException` | 对 `null` 调用方法、访问字段、自动拆箱 |
+| | `ArrayIndexOutOfBoundsException` / `IndexOutOfBoundsException` | 数组、`List` 下标越界 |
+| | `ClassCastException` | 强制类型转换失败 |
+| | `ArithmeticException` | 整数除以 0 |
+| | `NumberFormatException` | `Integer.parseInt("abc")` |
+| | `IllegalArgumentException` / `IllegalStateException` | 参数不合法 / 对象状态不对 |
+| | `ConcurrentModificationException` | 用 for-each 遍历集合时调用集合的 `remove` |
+| | `UnsupportedOperationException` | 修改 `Arrays.asList()`、`List.of()` 返回的不可变/定长列表 |
+| 编译时异常 | `IOException`、`FileNotFoundException`、`EOFException` | IO 操作 |
+| | `SQLException` | 数据库操作 |
+| | `ClassNotFoundException` | `Class.forName()` 找不到类 |
+| | `InterruptedException` | `sleep()`、`wait()`、`join()` 时线程被中断 |
+| | `CloneNotSupportedException` | 未实现 `Cloneable` 却调用 `clone()` |
+| 错误 | `StackOverflowError`、`OutOfMemoryError`、`NoClassDefFoundError` | 见 Q15、Q16 |
+
+- 补充：**JDK 14（JEP 358）** 引入 Helpful NullPointerExceptions，**JDK 15 起默认开启**，NPE 的提示信息会指明具体哪个变量为 `null`，例如 `Cannot invoke "String.length()" because "s" is null`。
+
+### （二）try-catch-finally
+
+### Q5：try-catch-finally 的执行顺序？finally 中有 return 会怎样？【高频】
+
+- 执行顺序详见上文第 6.3、6.4 节。核心：
+  1. `try` 中发生异常后，剩余代码不执行，跳到匹配的 `catch`（多个 `catch` 只会进入一个，子类异常要写在父类前面，否则编译报错）；
+  2. 无论是否发生异常，最后都执行 `finally`。
+- **`finally` 中有 `return`**：
+  - 会**覆盖** `try` / `catch` 中的 `return` 值；
+  - 还会**吞掉异常**：如果 `try` 或 `catch` 中抛出了异常没有被处理，`finally` 中的 `return` 会让方法正常返回，异常就消失了。
+
+```java
+public static int test() {
+    try {
+        throw new RuntimeException("出错了");
+    } finally {
+        return 1;          // 异常被吞掉，方法正常返回 1
+    }
+}
+```
+
+- 同理，`finally` 中抛出的新异常也会**覆盖**原来的异常。所以：**不要在 `finally` 中写 `return`，也尽量不要在 `finally` 中抛异常**（《阿里巴巴 Java 开发手册》也有此规定，IDE 会给出警告）。
+
+### Q6：try 中 return 了，finally 修改了返回的变量，返回值会变吗？【高频】
+
+- **基本类型**：不会变。执行 `return 表达式;` 时，先计算表达式的值并**保存到一个临时的局部变量槽中**，然后执行 `finally`，最后返回保存的值（字节码层面就是 `istore` 暂存，`finally` 执行完再 `iload` + `ireturn`）。详见上文第 6.4 节练习 3。
+- **引用类型**：暂存的是**引用（地址）**。`finally` 中修改对象的内容，**会**体现在返回结果上；让变量指向新对象，**不会**影响返回结果。
+
+```java
+public static StringBuilder test() {
+    StringBuilder sb = new StringBuilder("a");
+    try {
+        return sb;                    // 暂存的是 sb 指向的对象的引用
+    } finally {
+        sb.append("b");               // 修改对象内容 → 返回 "ab"
+        sb = new StringBuilder("c");  // 改变引用 → 对返回值没有影响
+    }
+}
+System.out.println(test());           // ab
+```
+
+### Q7：finally 一定会执行吗？【高频】
+
+正常情况下（包括 `try` / `catch` 中有 `return`、`break`、`continue` 或抛出异常）都会执行。以下情况**不会执行**：
+
+1. 在 `try` / `catch` 中调用了 `System.exit(int)` 或 `Runtime.getRuntime().halt(int)`，JVM 直接退出；
+2. JVM 崩溃，或进程被强制杀死（`kill -9`）、机器断电；
+3. 程序根本没有进入 `try` 块（比如在 `try` 之前就 `return` 或抛出异常）；
+4. `try` 中出现死循环或一直阻塞，永远走不到 `finally`；
+5. **守护线程**：所有非守护线程结束后 JVM 退出，守护线程中尚未执行的 `finally` 不会执行。
+
+- 澄清：**线程被中断（`interrupt()`）不会跳过 `finally`**。`interrupt()` 只是设置中断标志，阻塞方法会抛出 `InterruptedException`，这是一个普通异常，`finally` 照常执行。
+
+### Q8：throw 和 throws 的区别？【高频】
+
+| 对比项 | `throw` | `throws` |
+| --- | --- | --- |
+| 位置 | 方法体内 | 方法声明处 |
+| 后面跟 | 一个异常**对象** | 一个或多个异常**类型** |
+| 作用 | 手动抛出异常，一定会抛出 | 声明方法**可能**抛出的异常，交给调用者处理 |
+| 本质 | 产生异常 | 处理异常的一种方式（向上抛） |
+
+- 详见上文第九节。补充：`throw` 后面的语句是不可达代码，写了会编译报错。
+
+### Q9：try-with-resources 是什么？和 try-finally 相比有什么优势？【高频】
+
+- **JDK 7** 引入。在 `try (...)` 中声明的资源，会在 `try` 块结束后**自动调用 `close()`**，前提是资源实现了 `java.lang.AutoCloseable` 接口（JDK 7 新增；`java.io.Closeable` 从 JDK 7 起继承它）。
+
+```java
+try (FileInputStream in = new FileInputStream("a.txt");
+     FileOutputStream out = new FileOutputStream("b.txt")) {
+    // 使用资源
+} catch (IOException e) {
+    e.printStackTrace();
+}   // 自动按 out → in 的顺序关闭
+```
+
+- **细节**：
+  - 多个资源按**声明的相反顺序**关闭；
+  - `close()` 在 `catch` 和 `finally` **之前**执行；
+  - 资源变量隐式为 `final`；
+  - **JDK 9** 起可以直接使用外部声明的 final / 事实上 final 的变量：`try (in; out) { ... }`。
+- **相比 try-finally 的优势**：
+  1. 代码简洁，不需要在 `finally` 中判空、再嵌套 `try-catch` 调用 `close()`；
+  2. **不会丢失异常**：如果 `try` 块和 `close()` 都抛出异常，try-finally 写法中 `close()` 的异常会覆盖 `try` 中的主异常；try-with-resources 会保留主异常，并把 `close()` 抛出的异常作为**被抑制异常（suppressed）**附加到主异常上，可以通过 `e.getSuppressed()` 获取。
+
+### Q10：一个 catch 能捕获多个异常吗？有什么限制？【中频】
+
+- **JDK 7** 起支持多异常捕获：`catch (IOException | SQLException e)`（详见上文第 6.2 节补充）。
+- 限制：
+  1. 用 `|` 连接的异常类型之间**不能有继承关系**，否则编译报错（直接写父类即可）；
+  2. 此时异常变量 `e` 是**隐式 `final`**，不能重新赋值。
+- 同时 JDK 7 还改进了“精确重抛”：在 `catch (Exception e)` 中直接 `throw e;`，如果 `e` 没有被重新赋值，编译器能推断出实际可能抛出的具体 checked 异常类型，方法声明中只需 `throws` 这些具体类型。
+
+### （三）自定义异常与最佳实践
+
+### Q11：自定义异常为什么一般继承 RuntimeException？【高频】
+
+- 继承 `Exception` 是 checked 异常，调用链上每一层都必须 `try-catch` 或 `throws`，代码臃肿、侵入性强；继承 `RuntimeException` 则可以只在需要的地方（比如全局异常处理器）统一处理。
+- 业务异常（参数校验失败、余额不足、用户不存在等）通常调用方也无法真正“恢复”，适合 unchecked。
+- **Spring 事务**默认只在抛出 `RuntimeException` 或 `Error` 时回滚，checked 异常默认不回滚（需要 `@Transactional(rollbackFor = Exception.class)`）。业务异常继承 `RuntimeException` 可以让事务按预期回滚。
+- 规范写法：提供多个构造器，尤其是**带 `cause` 的构造器**，保证异常链不断；通常还带上错误码。
+
+```java
+public class BusinessException extends RuntimeException {
+    private final int code;
+    public BusinessException(int code, String message) {
+        super(message);
+        this.code = code;
+    }
+    public BusinessException(int code, String message, Throwable cause) {
+        super(message, cause);       // 保留原始异常
+        this.code = code;
+    }
+    public int getCode() { return code; }
+}
+```
+
+### Q12：异常处理有哪些最佳实践？【高频】
+
+1. **不要吞掉异常**：禁止空的 `catch` 块；至少要记录日志，或者转换后重新抛出。
+2. **不要用异常控制正常流程**：比如用 `catch (IndexOutOfBoundsException)` 来结束循环、用 `NumberFormatException` 判断字符串是否是数字。异常的创建开销大，语义也不清晰；能用 `if` 预检查的（判空、判断下标）就预检查。
+3. **保留异常链**：包装异常时要把原异常作为 `cause` 传入 `new XxxException("msg", e)`，否则丢失根因和堆栈。
+4. **捕获具体的异常**，不要直接 `catch (Exception e)`，更不要 `catch (Throwable t)`（会把 `OutOfMemoryError` 等也吃掉）。
+5. **用日志框架记录**，不要用 `e.printStackTrace()`（输出到标准错误流，无法控制级别和输出位置）。记录时要把异常对象传给日志：`log.error("下单失败, orderId={}", id, e)`，而不是只记录 `e.getMessage()`。
+6. **不要既记录日志又重新抛出**同一个异常，会导致重复打印；在边界层（如 Controller 的全局异常处理 `@RestControllerAdvice`）统一处理。
+7. **`finally` 中不要 `return`、不要抛异常**（见 Q5）；资源释放优先使用 **try-with-resources**。
+8. 早抛出、晚捕获（throw early, catch late）：在发现问题的地方尽早抛出，在有能力处理的地方再捕获。
+9. 方法签名中 `throws` 的异常要写到 Javadoc 的 `@throws` 中。
+
+### Q13：什么是异常链？如何使用？【中频】
+
+- 捕获一个底层异常后，抛出一个更高层、更符合业务语义的异常，同时把底层异常作为“原因（cause）”保存下来，就形成了异常链。
+- 用法：
+  - 构造器：`new RuntimeException("保存用户失败", e)`；
+  - 或者 `initCause(e)`（只能调用一次）；
+  - 获取：`getCause()`。
+- 打印堆栈时会出现 `Caused by: ...`，可以一直追溯到根本原因。
+- 例子：DAO 层捕获 `SQLException`，包装成 `DataAccessException` 抛给 Service 层。
+
+### Q14：子类重写父类方法时，对抛出的异常有什么要求？【高频】
+
+- 子类重写的方法**不能抛出比父类方法更宽泛的 checked 异常**：
+  - 可以抛出相同的异常、父类异常的子类，或者不抛出 checked 异常；
+  - 父类方法没有声明 checked 异常时，子类重写方法也不能声明 checked 异常（只能在内部 `try-catch` 或包装成 unchecked 抛出）。
+- **unchecked 异常不受限制**，子类可以随意抛出。
+- 原因：多态。调用方是按父类类型编写的 `try-catch`，如果子类抛出更宽泛的异常，调用方就无法处理。
+- 构造器不同：构造器不能被重写，子类构造器会调用父类构造器（`super(...)`），所以子类构造器**必须声明**父类构造器抛出的 checked 异常（或其父类），可以多但不能少。
+- 详见上文第 7.2 节。
+
+### （四）Error 相关辨析
+
+### Q15：NoClassDefFoundError 和 ClassNotFoundException 有什么区别？【高频】
+
+| 对比项 | `ClassNotFoundException` | `NoClassDefFoundError` |
+| --- | --- | --- |
+| 类型 | checked 异常（`Exception`） | 错误（`Error`，继承 `LinkageError`） |
+| 触发场景 | **动态加载**类时找不到：`Class.forName()`、`ClassLoader.loadClass()`、`ClassLoader.findSystemClass()` | 类在**编译时存在**，但**运行时**JVM 要用它（`new`、调用静态方法等）时找不到它的定义 |
+| 常见原因 | 类名写错、驱动 jar 没引入（如 JDBC 的 `Class.forName("com.mysql.cj.jdbc.Driver")`） | 运行时 classpath 缺少 jar、jar 版本冲突；或者该类**静态初始化失败**：第一次抛出 `ExceptionInInitializerError`，之后再使用该类就抛出 `NoClassDefFoundError: Could not initialize class Xxx` |
+
+### Q16：StackOverflowError 和 OutOfMemoryError 有什么区别？【高频】
+
+| 对比项 | `StackOverflowError` | `OutOfMemoryError` |
+| --- | --- | --- |
+| 发生区域 | 虚拟机栈 / 本地方法栈 | 堆、元空间、直接内存等，以及栈无法扩展或无法创建新线程时 |
+| 原因 | 线程请求的栈深度超过允许的最大深度 | 内存不够分配，且 GC 后仍无法回收出足够空间 |
+| 典型场景 | 无限递归、递归过深、对象之间 `toString()` / `hashCode()` 互相调用 | 内存泄漏、一次加载大量数据、创建过多线程、动态生成大量类 |
+| 相关参数 | `-Xss` 设置每个线程的栈大小 | `-Xms` / `-Xmx`（堆）、`-XX:MaxMetaspaceSize`（元空间，JDK 8+）、`-XX:MaxDirectMemorySize` |
+
+- 常见的 OOM 提示信息：`Java heap space`（堆）、`GC overhead limit exceeded`（GC 时间占比过高但回收很少）、`Metaspace`（JDK 8+，JDK 7 及以前是 `PermGen space`）、`unable to create new native thread`、`Direct buffer memory`。
+- 排查：加 `-XX:+HeapDumpOnOutOfMemoryError` 在 OOM 时生成堆转储文件，再用 MAT、VisualVM 等工具分析。
+- 二者都是 `VirtualMachineError` 的子类，语法上可以 `catch`，但通常不应该捕获后继续运行。
+
+### Q17：ExceptionInInitializerError 是什么？【中频】
+
+- 类在**静态初始化**（静态变量赋值、静态代码块）过程中抛出了未捕获的异常，JVM 会把它包装成 `ExceptionInInitializerError` 抛出，原异常可以通过 `getCause()` 获取。
+- 此后这个类被标记为初始化失败，再次使用会抛出 `NoClassDefFoundError`（见 Q15）。
+- 静态代码块中不能直接抛出 checked 异常（编译不通过），只能抛出 unchecked 异常，或者在内部 `try-catch`。
+
+### （五）性能与底层
+
+### Q18：异常对性能有什么影响？try-catch 会影响性能吗？【中频】
+
+- **`try-catch` 本身几乎没有开销**：编译后会生成一张**异常表**（Exception Table，记录 `from`、`to`、`target`、`type`），没有异常发生时代码正常顺序执行，不额外执行指令。异常发生时 JVM 查异常表跳转到对应的 `catch`，找不到就弹出栈帧向上层查找。
+- **真正的开销在创建和抛出异常**：
+  - 创建异常对象时，构造器会调用 `fillInStackTrace()` 遍历当前线程的调用栈生成堆栈信息，调用栈越深越慢；
+  - 抛出后需要逐层展开栈帧、查找异常表。
+- 所以：不要用异常控制正常流程；对于频繁抛出且不需要堆栈的业务异常，可以重写 `fillInStackTrace()` 直接返回 `this`，或者使用 **JDK 7** 新增的构造器 `Throwable(String message, Throwable cause, boolean enableSuppression, boolean writableStackTrace)`，传 `writableStackTrace = false` 关闭堆栈收集（代价是排查问题时没有堆栈）。
+- **HotSpot 的一个现象**：同一个位置频繁抛出 `NullPointerException`、`ArithmeticException`、`ArrayIndexOutOfBoundsException` 等 JVM 隐式异常时，C2 编译器会优化为抛出一个预先创建好的、**没有堆栈信息**的异常对象（`-XX:+OmitStackTraceInFastThrow`，默认开启）。线上日志中只看到 `java.lang.NullPointerException` 而没有堆栈，往往就是这个原因，可以用 `-XX:-OmitStackTraceInFastThrow` 关闭，或者往前翻找最早的日志。
+
+### Q19：JVM 是如何处理异常的？异常没有被捕获会怎样？【中频】
+
+1. 方法中发生异常时，JVM 创建异常对象（或执行 `athrow` 指令抛出程序创建的异常对象）；
+2. 在当前方法的异常表中查找能处理该异常类型、且范围覆盖当前指令的条目，找到就跳转到对应的 `catch` 代码；
+3. 找不到就**弹出当前栈帧**，回到调用者重复第 2 步（这就是 `throws` 一层层向上抛的过程）；
+4. 一直到线程的 `run()` / `main()` 都没有处理，线程终止，交给线程的 `UncaughtExceptionHandler`，默认行为是打印异常堆栈。`main` 线程（且没有其他非守护线程）因此结束后，JVM 退出。
+- 注意：子线程中未捕获的异常**不会传递到父线程**，也不会让整个 JVM 退出；线程池中用 `submit()` 提交的任务，异常会被封装在 `Future` 中，只有调用 `get()` 时才以 `ExecutionException` 的形式抛出，不调用就“静默失败”。
+
+---
+
 ## 本章重点回顾
 
 - [ ] 异常体系：`Throwable` 下分 `Error`（严重错误，如 `StackOverflowError`、`OutOfMemoryError`）和 `Exception`；`Exception` 分运行时异常（`RuntimeException` 及子类）和编译时异常。

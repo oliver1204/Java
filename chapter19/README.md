@@ -26,6 +26,7 @@
 16. [打印流 PrintStream 与 PrintWriter](#16-打印流-printstream-与-printwriter)
 17. [Properties 配置文件](#17-properties-配置文件)
 18. [本章作业](#18-本章作业)
+- [面试重点](#面试重点)
 19. [本章重点回顾](#19-本章重点回顾)
 
 ---
@@ -986,6 +987,252 @@ while ((line = br.readLine()) != null) {
 2. `String name = properties.get("name") + ""`（Object → String），`int age = Integer.parseInt(properties.get("age") + "")`（Object → int）；
 3. `Dog` 类实现 `Serializable`，`new ObjectOutputStream(new FileOutputStream("e:\\dog.dat")).writeObject(dog)`；
 4. `@Test` 方法中 `(Dog) new ObjectInputStream(new FileInputStream("e:\\dog.dat")).readObject()` 并输出，最后关闭流。
+
+---
+
+## 面试重点
+
+> 本节按主题汇总 IO 流相关的常见 Java 面试题，范围不局限于本章源码，也补充了 NIO、零拷贝、序列化安全等面试中常考但课程没有展开的内容。【高频】表示几乎必问，【中频】表示经常出现或作为追问。
+
+### 一、IO 体系与基本概念
+
+### Q1：Java 中的 IO 流怎么分类？【高频】
+
+从三个角度分（详见上文第 5 节）：
+
+| 分类标准 | 类别 |
+| --- | --- |
+| 数据单位 | 字节流（`InputStream`/`OutputStream`）、字符流（`Reader`/`Writer`） |
+| 流向 | 输入流、输出流（站在**程序/内存**的角度） |
+| 角色 | 节点流（直接连数据源，如 `FileInputStream`）、处理流/包装流（包装已有的流，如 `BufferedReader`） |
+
+记忆要点：4 个抽象基类派生出 40 多个类，子类名以父类名为后缀，看后缀就能判断类型。
+
+### Q2：字节流和字符流有什么区别？怎么选？【高频】
+
+| 对比 | 字节流 | 字符流 |
+| --- | --- | --- |
+| 处理单位 | 字节（8 bit） | 字符（Java 中 `char` 为 16 bit 的 UTF-16 码元） |
+| 基类 | `InputStream` / `OutputStream` | `Reader` / `Writer` |
+| 编解码 | 不做编解码，原样搬运 | 读时按字符集解码、写时编码 |
+| 缓冲 | `FileOutputStream` 自身无缓冲，`write` 直接调底层 | `Writer` 内部有编码缓冲，不 `flush`/`close` 数据可能丢失（详见上文第 9.3 节） |
+| 适用 | 图片、音视频、压缩包等**任意文件**；网络传输 | 纯文本，尤其含中文的文本处理 |
+
+选择原则：**需要按字符理解内容（逐行读、处理中文）用字符流；只是复制/传输或处理二进制，用字节流**。字符流拷贝二进制文件会损坏（详见上文第 11.4 节）。
+
+### Q3：既然一切数据都是字节，为什么还要有字符流？【中频】
+
+1. 文本是"字节 + 字符集"共同决定的。同一个汉字在 UTF-8 下通常占 3 字节，在 GBK 下占 2 字节；用字节流读取后要自己按正确的边界和编码去拼装，否则会把一个字符拆开导致乱码（详见上文第 6 节"中文乱码原因"）。
+2. 字符流在内部（`StreamDecoder`/`StreamEncoder`）完成字节与字符的转换，并处理多字节字符跨缓冲区边界的问题，开发者直接面对"字符"即可。
+3. 字符流还提供 `readLine()`、`newLine()` 等面向文本的便捷方法。
+
+一句话：**字符流 = 字节流 + 编码表**，本质上是对字节流的一层封装（`InputStreamReader` 正是这样实现的）。
+
+### Q4：节点流和处理流的区别？【中频】
+
+- 节点流直接与数据源（文件、数组、管道、字符串）相连，是"低级流"。
+- 处理流不直接连数据源，而是**包装**一个已有的流，增加缓冲、按行读、编码转换、对象序列化等功能。
+- 处理流可以层层嵌套：`new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))`。
+- 详见上文第 10 节。
+
+### Q5：IO 中用到了哪些设计模式？装饰器和代理、适配器有什么区别？【高频】
+
+1. **装饰器模式（Decorator）**：`FilterInputStream`/`FilterOutputStream` 及其子类 `BufferedInputStream`、`DataInputStream`，以及 `BufferedReader` 等。它们与被装饰对象继承同一个父类，内部持有一个父类类型的引用，在不修改原类的前提下**动态增强功能**，并且可以任意叠加（详见上文第 10.4、10.5 节）。
+2. **适配器模式（Adapter）**：`InputStreamReader`/`OutputStreamWriter`。它们把**字节流接口适配成字符流接口**（实现的是 `Reader`，持有的却是 `InputStream`），解决的是"接口不兼容"问题。
+3. 其他：`InputStream` 的 `read(byte[], int, int)` 基于抽象的 `read()` 实现，有模板方法的味道。
+
+| 模式 | 目的 | 接口关系 | IO 中的例子 |
+| --- | --- | --- | --- |
+| 装饰器 | 增强功能，可多层叠加 | 装饰者与被装饰者**接口相同** | `BufferedInputStream(InputStream)` |
+| 适配器 | 转换接口，让不兼容的类能协作 | 适配器与被适配者**接口不同** | `InputStreamReader(InputStream)` → `Reader` |
+| 代理 | 控制对目标的访问（权限、延迟加载、远程调用、AOP 增强） | 代理与目标接口相同，但通常由代理决定是否、何时调用目标，客户端一般感知不到目标 | IO 中没有典型例子；Spring AOP、RPC 客户端 |
+
+装饰器和代理结构很像，区别主要在**意图**：装饰器由调用方主动层层包装来"加功能"；代理侧重"控制访问"，被代理对象通常由代理自己管理。
+
+### Q6：缓冲流为什么能提高效率？【高频】
+
+1. 每次对 `FileInputStream` 调用 `read()` 都可能触发一次系统调用（用户态与内核态切换），开销大。
+2. `BufferedInputStream`/`BufferedReader` 内部维护一个数组（默认大小 **8192**：`BufferedInputStream` 为 8192 字节，`BufferedReader` 为 8192 个 `char`），一次从底层读满缓冲区，之后的 `read()` 直接从内存数组取，**大幅减少系统调用次数**。
+3. `BufferedOutputStream`/`BufferedWriter` 同理：先写到内存缓冲区，满了或 `flush()`/`close()` 时再一次性写出。
+4. 注意：如果自己已经用较大的 `byte[]` 批量读写，缓冲流带来的提升就不明显了；缓冲流的价值主要体现在大量小粒度读写（单字节、按行）的场景。
+
+### Q7：`flush()` 和 `close()` 有什么区别？不调用会怎样？【高频】
+
+- `flush()`：把缓冲区中的数据强制写出到下一层（最终到操作系统），**流仍可继续使用**。
+- `close()`：先 `flush()`，再释放底层资源（文件句柄、socket），之后**不能再使用**，再写会抛 `IOException`。
+- 不调用的后果：带缓冲的输出流（`BufferedWriter`、`FileWriter`、`BufferedOutputStream`、`PrintWriter` 等）数据可能还留在内存里，程序结束时**数据丢失**；同时文件句柄不释放，可能导致"Too many open files"或文件被占用无法删除。
+- 补充：`flush()` 只保证数据交给了操作系统（页缓存），不保证落盘；需要强制落盘可用 `FileOutputStream.getFD().sync()` 或 `FileChannel.force(true)`。
+
+### Q8：关闭流的顺序是什么？推荐怎么写？【高频】
+
+1. 包装流只需**关闭最外层**，它的 `close()` 会调用被包装流的 `close()`（详见上文第 11.1 节源码）。
+2. 如果手动关闭多个独立的流，一般是**先打开的后关闭**（如拷贝时先关输出流再关输入流，或各自在 `finally` 中关闭并判空）。
+3. **推荐 try-with-resources（JDK 7+）**：凡是实现了 `AutoCloseable` 的资源都可以放进去，结束时自动关闭，**按声明的逆序关闭**；即使 `try` 块和 `close()` 都抛异常，`close()` 的异常也会作为**被抑制异常**（`Throwable.getSuppressed()`）附加，不会覆盖主异常。
+
+```java
+try (FileInputStream fis = new FileInputStream("a.jpg");
+     FileOutputStream fos = new FileOutputStream("b.jpg")) {
+    byte[] buf = new byte[8192];
+    int len;
+    while ((len = fis.read(buf)) != -1) {
+        fos.write(buf, 0, len);
+    }
+} catch (IOException e) {
+    e.printStackTrace();
+}   // 自动先关 fos，再关 fis
+```
+
+- JDK 9 起，可以直接在 `try (...)` 中引用外部已声明的 final 或 effectively final 变量：`try (fis; fos) { ... }`。
+- 细节：`try (BufferedReader br = new BufferedReader(new FileReader(f)))` 中，如果外层构造器抛异常，内层 `FileReader` 不会被关闭；更严谨的写法是把每个流单独声明为资源。
+
+### 二、序列化
+
+### Q9：什么是序列化和反序列化？有什么用？【高频】
+
+- **序列化**：把 Java 对象转换为字节序列（保存值和类型信息）；**反序列化**：把字节序列恢复为对象（详见上文第 13 节）。
+- 用途：对象持久化到文件/数据库、网络传输（RPC）、进程间传递、缓存（如存入 Redis）、深拷贝。
+- JDK 原生方式：类实现 `Serializable`，用 `ObjectOutputStream.writeObject()` / `ObjectInputStream.readObject()`。
+- 细节：反序列化时**不会调用**该可序列化类自身的构造器，而是调用其**第一个不可序列化父类**的无参构造器（所以该父类必须有可访问的无参构造器）；不可序列化父类中的字段不会被保存，恢复后是该构造器初始化的值。
+
+### Q10：`serialVersionUID` 有什么作用？不显式声明有什么风险？【高频】
+
+1. 它是类的**序列化版本号**。反序列化时，JVM 比较字节流中记录的 UID 与本地类的 UID，不一致就抛 `InvalidClassException`。
+2. 不显式声明时，JVM 会根据类名、接口、字段、方法等结构信息**自动计算**一个值，风险有两点：
+   - 类稍作修改（加字段、加方法）计算结果就会变化，旧数据无法反序列化；
+   - 计算结果对编译器实现敏感，不同编译器/环境编译的同一个类可能得到不同值。`Serializable` 的 Javadoc 因此**强烈建议显式声明**。
+3. 显式声明为 `private static final long serialVersionUID = 1L;` 后，新增字段时旧数据仍可反序列化（新字段取默认值），删除字段时多余的数据被忽略。
+4. 如果是**不兼容的修改**（如改字段类型），应主动修改 UID，让旧数据明确失败而不是产生错误数据。
+
+### Q11：`transient` 和 `static` 字段会被序列化吗？如何自定义序列化？【高频】
+
+- `transient` 修饰的字段**不参与默认序列化**，反序列化后为该类型默认值（`null`、`0`、`false`）。常用于密码等敏感字段或可以重新计算的字段。
+- `static` 字段属于类而不属于对象，**不会被序列化**。在同一个 JVM 中反序列化后看到的 static 值是当前类中的值，并不是从文件中恢复的（详见上文第 13.3 节的 `nation` 例子）。
+- 自定义序列化：在类中声明私有的 `writeObject(ObjectOutputStream)` / `readObject(ObjectInputStream)` 方法，JVM 会通过反射调用它们，可以手动写出 `transient` 字段（例如加密后写出）。`ArrayList` 的 `elementData` 就是 `transient` 的，再通过自己的 `writeObject` 只序列化实际存在的元素，避免浪费空间。
+- 单例保护：反序列化会创建新对象从而破坏单例，可通过 `readResolve()` 返回已有实例；**枚举单例**由 JVM 保证反序列化时返回同一实例，天然安全。
+
+### Q12：`Serializable` 和 `Externalizable` 有什么区别？【中频】
+
+| 对比 | `Serializable` | `Externalizable` |
+| --- | --- | --- |
+| 接口 | 标记接口，无方法 | 继承 `Serializable`，必须实现 `writeExternal`、`readExternal` |
+| 序列化内容 | JVM 自动处理所有非 `static`、非 `transient` 字段 | 完全由程序员决定写哪些数据，`transient` 对其无意义 |
+| 构造器 | 不调用本类构造器 | 反序列化时先调用 **public 无参构造器**，再调用 `readExternal`，没有则抛异常 |
+| 性能/体积 | 反射 + 元数据多，较慢、较大 | 手动控制，通常更快、更小 |
+| 使用难度 | 简单 | 繁琐，类结构变化要手动维护 |
+
+### Q13：JDK 原生序列化有什么问题？有哪些替代方案？【高频】
+
+问题：
+
+1. **安全风险**：`readObject()` 会根据字节流实例化任意可序列化类并执行其回调方法，攻击者构造恶意字节流（利用 "gadget chain"，著名案例是 2015 年的 Apache Commons Collections 反序列化漏洞）可导致**远程代码执行**。因此**永远不要反序列化不可信的数据**。JDK 9 引入了 `ObjectInputFilter`（JEP 290，后来也回移植到 JDK 8u121 等版本）用于白名单过滤，JDK 17 又增加了上下文相关的过滤器工厂（JEP 415）。
+2. **不跨语言**：只能 Java 读写。
+3. **性能差、体积大**：包含大量类元数据。
+4. 版本兼容性需要靠 `serialVersionUID` 小心维护。
+
+替代方案：
+
+| 方案 | 特点 |
+| --- | --- |
+| JSON（Jackson、Gson、Fastjson） | 文本格式、可读性好、跨语言，最常用于 Web 接口；体积和性能一般 |
+| Protobuf（Google） | 二进制、需要 `.proto` 定义 schema，体积小、速度快、跨语言、向后兼容好，gRPC 默认 |
+| Hessian | 二进制、跨语言，Dubbo 早期默认 |
+| Kryo | Java 专用，速度快，常用于 Spark、Flink 等内部 |
+| Thrift、Avro | 跨语言 RPC/大数据场景 |
+
+注意：JSON 库同样有过反序列化漏洞（如 Fastjson 的 autoType 问题），开启多态类型反序列化时要谨慎。
+
+### Q14：如何用序列化实现深拷贝？【中频】
+
+`Object.clone()` 默认是浅拷贝，引用类型字段只复制引用。把对象序列化到内存再反序列化出来，得到的对象图完全独立，即深拷贝：
+
+```java
+@SuppressWarnings("unchecked")
+public static <T extends Serializable> T deepCopy(T obj) throws IOException, ClassNotFoundException {
+    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+    try (ObjectOutputStream oos = new ObjectOutputStream(bos)) {
+        oos.writeObject(obj);
+    }
+    try (ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(bos.toByteArray()))) {
+        return (T) ois.readObject();
+    }
+}
+```
+
+- 前提：对象图中所有类都实现 `Serializable`；`transient` 字段不会被拷贝。
+- 缺点：性能较差。生产中也常用 JSON 序列化或手写拷贝构造器/拷贝方法来实现深拷贝。
+
+### 三、NIO 与高性能 IO
+
+### Q15：BIO、NIO、AIO 有什么区别？【高频】
+
+| 对比 | BIO（Blocking IO） | NIO（Non-blocking IO / New IO） | AIO（Asynchronous IO，NIO.2） |
+| --- | --- | --- | --- |
+| 引入版本 | JDK 1.0（`java.io`、`java.net`） | JDK 1.4（`java.nio`） | JDK 7（`AsynchronousSocketChannel` 等） |
+| 模型 | 同步阻塞 | 同步非阻塞 + IO 多路复用 | 异步非阻塞（回调或 `Future`） |
+| 面向 | 流（Stream），单向 | 缓冲区（Buffer）+ 通道（Channel），通道双向 | 缓冲区 + 异步通道 |
+| 线程模型 | 一个连接一个线程，`read`/`accept` 阻塞 | 一个线程通过 `Selector` 管理多个连接 | 操作系统完成 IO 后通知应用 |
+| 适用场景 | 连接数少且固定，编程简单 | 连接数多、连接短或轻操作（聊天、网关），Netty 基于它 | 连接数多且操作重；但 Linux 上 JDK 的 AIO 底层仍基于 epoll 模拟，优势不明显，实际用得少 |
+
+通俗理解：BIO 是在窗口一直等饭做好；NIO 是一个服务员轮询多个窗口，哪个好了就取哪个；AIO 是点完餐留下电话，做好了店家通知你。
+
+### Q16：NIO 的三大核心组件是什么？【高频】
+
+1. **Channel（通道）**：类似流，但**双向**可读可写，且可配合非阻塞模式。常见：`FileChannel`、`SocketChannel`、`ServerSocketChannel`、`DatagramChannel`。
+2. **Buffer（缓冲区）**：数据读写都必须经过 Buffer。核心属性 `capacity`（容量）、`limit`（读/写上限）、`position`（当前位置）、`mark`。
+   - 写模式切换到读模式要调用 `flip()`（`limit = position; position = 0`）；
+   - `clear()` 重置为写模式（并不清除数据），`compact()` 保留未读数据，`rewind()` 重读；
+   - `ByteBuffer.allocate()` 分配堆内缓冲区，`allocateDirect()` 分配堆外直接内存，减少一次 JVM 堆与内核之间的拷贝，但分配/回收成本更高。
+3. **Selector（选择器）**：一个线程监听多个 Channel 的事件（`OP_ACCEPT`、`OP_CONNECT`、`OP_READ`、`OP_WRITE`），通过 `select()` 获取就绪的 `SelectionKey` 再处理，实现 IO 多路复用。Channel 必须先 `configureBlocking(false)` 才能注册到 Selector（`FileChannel` 不能设为非阻塞，因此不能注册）。Linux 上默认实现基于 epoll。
+
+### Q17：`File` 类能读写文件内容吗？NIO.2 的 `Files`/`Path` 有什么优势？【中频】
+
+- **`File` 不能读写文件内容**，它只是文件/目录路径的抽象，用于创建、删除、重命名、获取属性等（详见上文第 2~4 节）；读写内容要用 IO 流。
+- `File` 的不足：很多方法失败时只返回 `false` 而不说明原因（如 `delete()`）、对符号链接和文件属性支持弱、目录遍历性能差。
+- JDK 7 引入 NIO.2：`Path`（替代 `File`）、`Paths`/`Path.of()`（JDK 11+）、工具类 `Files`：
+
+```java
+Path p = Paths.get("data", "a.txt");                        // JDK 11+ 也可用 Path.of("data", "a.txt")
+List<String> lines = Files.readAllLines(p, StandardCharsets.UTF_8);
+String s = Files.readString(p);                               // JDK 11+
+Files.write(p, "hello".getBytes(StandardCharsets.UTF_8));
+Files.copy(src, dest, StandardCopyOption.REPLACE_EXISTING);
+try (Stream<Path> stream = Files.walk(Paths.get("dir"))) {   // 递归遍历目录，需要关闭
+    stream.filter(Files::isRegularFile).forEach(System.out::println);
+}
+```
+
+- 优势：API 简洁、失败时抛出具体异常（如 `NoSuchFileException`、`DirectoryNotEmptyException`）、支持文件属性/符号链接/`WatchService` 目录监听。`File` 与 `Path` 可通过 `file.toPath()`、`path.toFile()` 互转。
+
+### Q18：什么是零拷贝？Java 中如何使用？【中频】
+
+传统"读文件再通过 socket 发送"（`read` + `write`）的过程：**4 次上下文切换、4 次数据拷贝**（磁盘→内核缓冲区 DMA、内核→用户缓冲区 CPU、用户→socket 缓冲区 CPU、socket 缓冲区→网卡 DMA）。零拷贝的目标是减少 CPU 拷贝和上下文切换：
+
+| 方式 | 原理 | 效果 | Java 对应 |
+| --- | --- | --- | --- |
+| `mmap` + `write` | 把内核缓冲区映射到用户空间，省去内核→用户的拷贝 | 3 次拷贝、4 次切换 | `FileChannel.map()` 返回 `MappedByteBuffer`（RocketMQ 使用） |
+| `sendfile` | 数据在内核中直接从文件缓冲区送到 socket，不经过用户空间 | 3 次拷贝、2 次切换；Linux 2.4+ 且网卡支持 SG-DMA 时，CPU 拷贝也可省去，只剩 2 次 DMA 拷贝 | `FileChannel.transferTo()/transferFrom()`（Linux 上底层使用 `sendfile`，Kafka 使用） |
+
+"零拷贝"指的是没有 CPU 在内核和用户空间之间搬运数据，并不是完全没有拷贝。Netty 中的"零拷贝"还包括 `CompositeByteBuf`、`slice` 等在用户态避免内存复制的手段，含义更广。
+
+### 四、编码、Properties 及其他
+
+### Q19：乱码是怎么产生的？如何避免？【高频】
+
+1. 根本原因：**编码和解码使用的字符集不一致**（详见上文第 15 节）。例如文件用 GBK 保存（汉字 2 字节），程序按 UTF-8 解码（汉字通常 3 字节）。
+2. 其他常见原因：字节流按单字节读取或数组边界截断了多字节字符后再转成字符串（详见上文第 6 节）；`new String(bytes)`、`getBytes()` 不指定字符集，使用平台默认编码。
+3. 避免方法：
+   - 读写都**显式指定字符集**：`new InputStreamReader(in, StandardCharsets.UTF_8)`、`new String(bytes, StandardCharsets.UTF_8)`、`str.getBytes(StandardCharsets.UTF_8)`；
+   - JDK 11+ 可用 `new FileReader(file, StandardCharsets.UTF_8)`；
+   - 项目统一使用 UTF-8（源码文件、IDE、数据库、HTTP 头）。
+4. 版本差异：JDK 18 之前默认字符集取决于操作系统（中文 Windows 通常是 GBK）；**JDK 18（JEP 400）起默认字符集统一为 UTF-8**。
+5. 常识：ASCII 1 字节；GBK 汉字 2 字节；UTF-8 是变长编码（1~4 字节，常用汉字 3 字节）；Java 内部 `char` 使用 UTF-16。
+
+### Q20：`Properties` 和 `Hashtable` 是什么关系？使用时要注意什么？【中频】
+
+1. `Properties extends Hashtable<Object, Object>`，因此**线程安全**（方法用 `synchronized` 修饰），key 和 value **都不能为 `null`**（详见上文第 17 节）。
+2. 建议使用 `getProperty`/`setProperty`（只接受 `String`），而不要用继承来的 `put`/`get` 放入非 `String` 对象，否则 `store`、`getProperty` 等方法可能出问题。
+3. 编码问题：`load(InputStream)` 按 **ISO-8859-1** 读取，非拉丁字符需要写成 `\uXXXX` 转义；要直接读含中文的配置文件，使用 `load(Reader)` 并指定 UTF-8。`store(OutputStream, ...)` 写出时会把中文转为 unicode 转义，这就是上文中文"变成 unicode"的原因。
+4. 补充：`Hashtable` 是遗留类，一般场景下普通 Map 推荐 `HashMap`，并发场景推荐 `ConcurrentHashMap`；`Properties` 作为读写配置文件的工具类仍很常用。
 
 ---
 

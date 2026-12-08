@@ -465,6 +465,135 @@ this.addKeyListener(mp);   // 让 JFrame 监听 mp 的键盘事件
 
 ---
 
+## 面试重点
+
+> Java GUI（AWT/Swing）在后端面试中不算主流考点，但本章涉及的**绘制机制、事件分派线程（EDT）、委派事件模型与观察者模式、适配器模式**是常被追问的通用知识，也是讲解坦克大战项目时的必备话术。标注：【高频】常问；【中频】追问或了解。
+
+### 一、AWT / Swing 与绘图机制
+
+### Q1：AWT 和 Swing 有什么区别？【中频】
+
+| 对比项 | AWT（`java.awt`） | Swing（`javax.swing`） |
+| --- | --- | --- |
+| 组件类型 | **重量级**组件：每个组件对应一个操作系统原生控件（peer） | **轻量级**组件（`JComponent` 子类）：由 Java 自己绘制，只有顶层容器 `JFrame/JDialog/JWindow` 是重量级的 |
+| 外观 | 依赖操作系统，不同平台显示不一致 | 可插拔外观（Look and Feel），跨平台一致 |
+| 组件丰富度 | 少（只有各平台都有的控件） | 多（`JTable`、`JTree` 等） |
+| 命名 | `Frame`、`Panel`、`Button` | 加前缀 J：`JFrame`、`JPanel`、`JButton` |
+| 关系 | 基础 | **建立在 AWT 之上**：`JComponent extends java.awt.Container`，事件模型、`Graphics`、布局管理器都沿用 AWT |
+
+本章用的是 Swing 的 `JFrame` + `JPanel`，但 `Graphics`、`KeyListener`、`KeyEvent` 都来自 AWT 包。补充：Swing 目前处于维护状态，新的桌面项目更多选择 JavaFX（JDK 11 起已从 JDK 中拆出，独立为 OpenJFX）。
+
+### Q2：`paint()`、`repaint()`、`update()` 三者是什么关系？【高频】
+
+- `paint(Graphics g)`：真正执行绘制的方法，由系统在需要时回调（调用时机详见上文第二节 2.2）。
+- `repaint()`：**请求**重绘，把重绘请求放入队列后立即返回，不会同步调用 `paint`。
+- `update(Graphics g)`：AWT 中 `repaint()` 触发的中间环节。
+- 调用链：
+  - **AWT**：`repaint()` → 事件队列中产生 `PaintEvent` → 事件分派线程调用 `update(g)` → `paint(g)`。重量级容器（如 `Frame`/`Panel`）的 `update()` 会**先用背景色清空区域再调用 `paint()`**，这是 AWT 动画闪烁的主要原因（见 Q9）。
+  - **Swing**：`repaint()` → 请求交给 `RepaintManager` 合并 → 在 EDT 上调用 `paint(g)`；`JComponent` 重写了 `update()`，只是直接调用 `paint()`，不再清背景。
+- `JComponent.paint(g)` 内部依次调用 `paintComponent(g)`（画自身）→ `paintBorder(g)`（画边框）→ `paintChildren(g)`（画子组件）。
+
+### Q3：为什么不直接调用 `paint()`，而是调用 `repaint()`？【中频】
+
+1. **线程问题**：绘制必须在 GUI 线程（EDT）上进行；`repaint()` 可以在任何线程调用（Swing 文档说明它是线程安全的），真正的绘制由系统安排到 EDT 执行。坦克大战中面板线程每 100ms 调 `repaint()` 正是利用了这一点。
+2. **Graphics 对象由系统提供**：`paint` 需要一个正确设置了裁剪区域、坐标原点的 `Graphics`，自己 `getGraphics()` 画上去的内容在下次系统重绘时就会被覆盖掉。
+3. **合并请求提升性能**：短时间内多次 `repaint()` 会被合并成一次绘制，避免无意义的重复绘制。
+4. **配合双缓冲**：Swing 的 `RepaintManager` 负责离屏缓冲，绕过它直接画会失去双缓冲效果。
+
+### Q4：自定义绘制应该重写 `paint()` 还是 `paintComponent()`？为什么第一行要调用 `super`？【中频】
+
+- 在 Swing 中，官方推荐重写 **`paintComponent(Graphics g)`**，因为 `JComponent.paint()` 还负责画边框和子组件；重写 `paint()` 时若不调用 `super.paint(g)`，边框和子组件就不会被画出来。课程中重写 `JPanel.paint()` 并调用 `super.paint(g)` 也能正常工作，因为面板中没有子组件。
+- 第一行调用 `super.paint(g)` / `super.paintComponent(g)` 的作用是**先清空背景**（不透明组件会用背景色填充整个区域），否则上一帧的图形会残留，坦克移动时会留下“拖影”。
+
+### Q5：什么是事件分派线程（EDT）？Swing 是线程安全的吗？【高频】
+
+- Swing 采用**单线程模型**：所有的事件回调（如 `keyPressed`、`actionPerformed`）和绘制（`paint`）都在同一个线程 **EDT（Event Dispatch Thread）** 上执行，事件按队列顺序逐个处理。
+- **Swing 组件绝大多数不是线程安全的**，规定对组件的创建和修改应在 EDT 上进行。
+- 规范写法：GUI 的创建也放到 EDT 中执行：
+
+  ```java
+  public static void main(String[] args) {
+      SwingUtilities.invokeLater(() -> new HspTankGame02()); // 异步提交到 EDT，立即返回
+  }
+  ```
+
+  - `SwingUtilities.invokeLater(r)`：把任务放到事件队列末尾，**异步**执行；
+  - `SwingUtilities.invokeAndWait(r)`：**同步**等待 EDT 执行完（不能在 EDT 内调用，否则抛 `Error`）。
+- **不要在 EDT 上做耗时操作**（如 `sleep`、网络、大文件 I/O），否则事件无法处理、界面“卡死”。耗时任务应放到后台线程，可用 `SwingWorker`（`doInBackground()` 在后台线程执行，`done()`/`process()` 回到 EDT 更新界面）。
+- 结合项目：键盘回调在 EDT 中修改坦克坐标，第 18 章的子弹线程、面板线程在其他线程中修改数据，**多线程同时读写共享数据**本身存在线程安全隐患（详见第 18 章面试重点）。
+
+### 二、事件处理与设计模式
+
+### Q6：说说 Java 的事件处理机制（委派事件模型）。【高频】
+
+- 三要素：**事件源**（产生事件的组件）、**事件对象**（`KeyEvent` 等，封装事件信息）、**事件监听器**（实现 `XxxListener` 接口的对象）。
+- 流程：监听器先通过 `addXxxListener()` **注册**到事件源 → 用户操作产生事件 → 操作系统事件被封装成事件对象放入**事件队列（`EventQueue`）** → EDT 取出事件，分派给事件源上注册的所有监听器，调用对应方法（如 `keyPressed`）。
+- “委派”的含义：事件源自己不处理事件，而是**委托**给监听器处理，实现了事件产生与事件处理的**解耦**；一个事件源可注册多个监听器，一个监听器也可监听多个事件源。
+- 三要素对照表详见上文第三节 3.2、3.3。
+
+### Q7：监听器机制体现了什么设计模式？【中频】
+
+**观察者模式（Observer）**，也叫发布-订阅模式：
+
+| 观察者模式角色 | Java 事件模型中的对应 |
+| --- | --- |
+| 被观察者 / 主题（Subject） | 事件源（`JFrame`、`JButton`） |
+| 观察者（Observer） | 监听器（`KeyListener` 实现类，如 `MyPanel`） |
+| 注册 / 移除观察者 | `addKeyListener()` / `removeKeyListener()` |
+| 通知观察者 | 事件发生时回调 `keyPressed(e)`，事件对象 `e` 携带数据（推模型） |
+
+- 优点：主题与观察者松耦合，可动态增删观察者。
+- 同类应用：Spring 的 `ApplicationEvent` + `ApplicationListener`、JavaBeans 的 `PropertyChangeListener`。补充：JDK 自带的 `java.util.Observer`/`Observable` 已在 **JDK 9 被标记废弃**。
+
+### Q8：`KeyAdapter`、`WindowAdapter` 这类适配器类有什么作用？【中频】
+
+- 问题：实现监听器接口必须实现**全部**抽象方法，如 `KeyListener` 有 3 个、`WindowListener` 有 7 个，大多数方法只能留空（上文第三节 3.4 中 `keyTyped`、`keyReleased` 就是空实现）。
+- 适配器类是实现了对应接口、所有方法都为**空实现的抽象类**，使用时继承它，只重写关心的方法即可，通常配合**匿名内部类**：
+
+  ```java
+  frame.addWindowListener(new WindowAdapter() {
+      @Override
+      public void windowClosing(WindowEvent e) { /* 只重写需要的方法 */ }
+  });
+  ```
+
+- 这是“**缺省适配器模式**”（接口适配器）的应用。
+- 局限：适配器是类，Java 单继承，`MyPanel` 已经继承了 `JPanel`，就不能再继承 `KeyAdapter`，所以课程中只能 `implements KeyListener`（也可以用内部类继承适配器）。
+- 补充：JDK 8 起接口可以有 `default` 方法，新设计的接口可以直接提供默认空实现，但 AWT 的这些老接口为了兼容没有改动。第 20 章窗口关闭存盘就用到了 `WindowAdapter`。
+
+### Q9：游戏/动画画面闪烁的原因是什么？如何用双缓冲解决？【中频】
+
+- 原因：每帧绘制时先**清空背景**再逐个绘制图形，屏幕上会短暂显示“空白背景”或“画了一半”的画面，刷新频繁时就表现为闪烁（AWT 中 `update()` 清背景是典型原因）。
+- **双缓冲**：先在一块**内存中的离屏图像**上画完整的一帧，再把这张图像一次性画到屏幕上，屏幕上永远只出现完整的画面。
+- Swing 的 `JComponent` **默认开启双缓冲**（`JPanel` 的无参构造器即 `doubleBuffered = true`，由 `RepaintManager` 管理缓冲区），所以课程中用 `JPanel` 基本不会闪烁；若使用 AWT 的 `Frame`/`Canvas` 绘图，需要手动实现：
+
+  ```java
+  private Image offScreen;
+  @Override
+  public void update(Graphics g) {                 // AWT 中重写 update，避免清背景
+      if (offScreen == null) offScreen = createImage(getWidth(), getHeight());
+      Graphics og = offScreen.getGraphics();
+      og.setColor(getBackground());
+      og.fillRect(0, 0, getWidth(), getHeight());  // 在离屏图像上清背景
+      paint(og);                                   // 在离屏图像上画一帧
+      og.dispose();
+      g.drawImage(offScreen, 0, 0, null);          // 一次性贴到屏幕
+  }
+  ```
+
+- 进阶：AWT 还提供 `BufferStrategy`（`createBufferStrategy(2)`）做页面翻转式的多缓冲，常用于主动渲染的游戏循环。
+
+### Q10：按键没有反应可能是什么原因？`keyPressed` 和 `keyTyped` 有什么区别？【中频】
+
+- 按键无反应的常见原因：
+  1. 没有调用 `addXxxListener()` 注册监听器；
+  2. **焦点问题**：键盘事件只会发给**拥有键盘焦点**的组件。课程中把监听器注册在 `JFrame` 上（`this.addKeyListener(mp)`），窗口获得焦点即可收到事件；若注册在 `JPanel` 上，需要 `setFocusable(true)` 并 `requestFocusInWindow()`；
+  3. 修改了数据但没有调用 `repaint()`，画面不变。
+- Swing 更推荐使用 **Key Bindings**（`getInputMap().put(KeyStroke, name)` + `getActionMap().put(name, action)`），可以指定在组件获得焦点、祖先获得焦点或窗口获得焦点时生效，避免焦点问题。
+- `keyPressed`/`keyReleased` 是“按键”级别的低层事件，所有键（包括方向键、Shift）都会触发，用 `getKeyCode()` 判断；`keyTyped` 是“字符输入”级别的事件，只有能产生字符的键才触发，应使用 `getKeyChar()`，此时 `getKeyCode()` 返回 `VK_UNDEFINED`。所以游戏中控制方向必须用 `keyPressed`。
+
+---
+
 ## 本章重点回顾
 
 - [ ] Java 绘图坐标系：原点在左上角，x 向右、y 向下，单位像素；图形的 `(x,y)` 是左上角，`drawString` 的 `(x,y)` 是左下角。

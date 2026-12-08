@@ -572,6 +572,172 @@ new AePlayWave("src\\111.wav").start();
 
 ---
 
+## 面试重点
+
+> 本章是 IO 在项目中的综合应用，面试中常围绕**数据持久化方案选型、序列化、文件路径与资源加载、资源关闭、退出时的收尾处理**以及“**如何介绍这个项目**”来提问。IO 流体系本身的基础题（字节流/字符流、节点流/处理流等）属于第 19 章内容，这里只整理与本章项目直接相关的题目。标注：【高频】常问；【中频】追问或了解。
+
+### 一、存档方案与序列化
+
+### Q1：游戏存档有哪些实现方案？各有什么优缺点？【高频】
+
+| 方案 | 做法 | 优点 | 缺点 | 适用 |
+| --- | --- | --- | --- | --- |
+| **自定义文本格式**（本项目） | `BufferedWriter` 按“第 1 行击毁数，之后每行 `x y direct`”写入，读时 `split` 解析（详见上文第二节 2.3、2.4） | 简单、人类可读、不依赖第三方库 | 格式靠约定，需手写解析；字段增减易出错；无类型、无校验，容易被手动篡改 | 数据少、结构简单 |
+| **Java 对象序列化** | 对象实现 `Serializable`，`ObjectOutputStream.writeObject(list)` | 一行代码保存整个对象图，自动处理类型和引用 | 二进制不可读；只能 Java 读；类结构变化易导致反序列化失败；有安全风险（见 Q2） | 临时缓存、Java 内部传输，不推荐长期存档 |
+| **JSON / XML** | 用 Jackson、Gson 等库把对象转成 JSON 文本 | 可读、结构化、跨语言、字段可扩展 | 需引入第三方库；体积比二进制大 | 配置、存档、网络传输（最常用） |
+| **`Properties`** | `key=value` 键值对文件 | JDK 自带，读写方便 | 只适合扁平的键值数据，不适合列表 | 配置项、最高分等少量数据 |
+| **数据库**（SQLite、MySQL 等） | 建表存储，SQL 读写 | 支持查询、事务、并发访问、数据量大 | 需要驱动/服务，复杂度高 | 多存档、排行榜、联网游戏 |
+
+回答思路：先说本项目用的是自定义文本格式及其原因（简单、练习 IO），再说如果数据结构变复杂会改用 JSON，若需要多用户/排行榜则用数据库。
+
+### Q2：本项目为什么不用对象序列化？说说 Java 序列化需要注意的点。【高频】
+
+- 序列化：把对象转换为字节序列（`ObjectOutputStream.writeObject`）；反序列化：从字节序列恢复对象（`ObjectInputStream.readObject`）。
+- 注意点：
+  1. 类必须实现 **`Serializable`**（标记接口，无方法），对象中引用的其他对象也必须可序列化，否则抛 `NotSerializableException`；
+  2. **`serialVersionUID`**：反序列化时会校验版本号，不一致抛 `InvalidClassException`。不显式声明时由编译器根据类结构计算，类一改就变，所以**建议显式声明** `private static final long serialVersionUID = 1L;`；
+  3. **`static` 和 `transient` 修饰的字段不会被序列化**，反序列化后为默认值；
+  4. 父类没有实现 `Serializable` 时，父类的字段不会被序列化，且父类必须有可访问的无参构造器；
+  5. 反序列化**不会调用**该可序列化类的构造器。
+- 对本项目：`EnemyTank` 中持有子弹集合、线程状态等，序列化整个对象需要大量 `transient` 处理，而且反序列化回来的对象线程不会自动启动；真正需要恢复的只是 `x/y/direct` 几个字段，所以用 `Node` + 文本格式更合适（对应上文 `Node` 类的设计）。
+- **安全问题**：反序列化不可信数据可能触发“反序列化漏洞”（利用类路径上的 gadget 链执行任意代码）。JDK 9 引入了 `ObjectInputFilter`（JEP 290，也向后移植到了 JDK 8u121）用于过滤可反序列化的类。实际项目中更推荐 JSON、Protobuf 等格式。
+- 文本存档的对比优势：可读、可手工修改调试、跨语言、类结构变化时容易兼容。
+
+### 二、文件路径与资源加载
+
+### Q3：相对路径是相对于哪里的？`"src\\myRecord.txt"` 这种写法有什么问题？【高频】
+
+- `File`/`FileWriter` 中的相对路径是**相对于 JVM 启动时的工作目录**，即系统属性 `System.getProperty("user.dir")` 的值，**而不是**相对于 `.java` 或 `.class` 文件所在目录。
+  - 在 IDEA 中运行，工作目录默认是项目/模块根目录（可在 Run Configuration 的 Working directory 中修改）；
+  - 用命令行 `java` 运行时，工作目录是执行命令时所在的目录。所以换个位置启动，就可能出现“找不到文件”或把文件写到了别处。
+- `"src\\myRecord.txt"` 的问题：
+  1. 依赖工作目录，换启动方式就失效；
+  2. **打包成 jar 发布后没有 `src` 目录**，`src` 只是开发期的源码目录；
+  3. `\\` 是 Windows 专用分隔符，macOS/Linux 下会被当成文件名的一部分（详见上文第三节 3.2）。
+- 改进：存档这类**运行时要写的数据**放在用户目录或程序目录下的固定位置，例如 `Paths.get(System.getProperty("user.home"), ".tankgame", "record.txt")`；只读资源则放在 classpath 中用 `getResource` 加载（Q5）。
+
+### Q4：如何写出跨平台的文件路径？【中频】
+
+- 路径分隔符：Windows 用 `\`，macOS/Linux 用 `/`。
+  - `File.separator`（`String`）/ `File.separatorChar`：当前系统的**名称分隔符**；
+  - `File.pathSeparator`：多个路径之间的分隔符（Windows 为 `;`，类 Unix 为 `:`，如 classpath）。
+  - 实际上 Java 在 Windows 上也接受 `/`，所以直接写 `"src/myRecord.txt"` 即可跨平台。
+- 推荐使用 NIO.2（JDK 7 起）：`Paths.get("src", "myRecord.txt")`，JDK 11 起可用 `Path.of(...)`，按片段拼接，由 JDK 处理分隔符；配合 `Files` 工具类读写更简洁：
+
+  ```java
+  Path p = Path.of("src", "myRecord.txt");                       // JDK 11+
+  List<String> lines = Files.readAllLines(p, StandardCharsets.UTF_8);
+  Files.write(p, lines, StandardCharsets.UTF_8);                 // JDK 7+
+  ```
+
+- 换行符同理：`"\r\n"` 是 Windows 换行，跨平台可用 `bw.newLine()` 或 `System.lineSeparator()`（JDK 7 起）；`readLine()` 能识别三种换行（上文第二节 2.3 注意点 4）。
+- 字符编码：`FileReader`/`FileWriter` 默认使用平台默认编码，**JDK 18 起默认编码统一为 UTF-8（JEP 400）**，之前的版本在中文 Windows 上通常是 GBK；需要明确编码时可用 `new FileWriter(file, charset)`（JDK 11 起）或 `OutputStreamWriter`。
+
+### Q5：`getResource()` 加载资源和直接用文件路径有什么区别？【高频】
+
+| | `new File("src/xx.png")` / `FileInputStream` | `Xxx.class.getResource(...)` / `getResourceAsStream(...)` |
+| --- | --- | --- |
+| 查找位置 | 文件系统，相对工作目录 | **classpath**（编译输出目录或 jar 内部） |
+| 打包成 jar 后 | 找不到（jar 里的内容不是普通文件） | 正常读取 |
+| 能否写入 | 能 | **只读**（jar 中的资源不能修改） |
+| 适用 | 运行时读写的数据（存档、日志） | 随程序发布的只读资源（图片、音乐、默认配置） |
+
+- 路径规则：
+  - `Xxx.class.getResource("bomb.gif")`：相对于 `Xxx` 类**所在包**查找；
+  - `Xxx.class.getResource("/bomb.gif")`：以 `/` 开头，从 **classpath 根**查找（第 16 章画图片用的就是这种，详见第 16 章 2.4）；
+  - `Xxx.class.getClassLoader().getResource("bomb.gif")`：从 classpath 根查找，**不能以 `/` 开头**。
+- 返回 `URL`，资源不存在时返回 `null`（不抛异常），使用前应判空。
+- 结合本项目：背景音乐 `"src\\111.wav"` 用的是文件路径，打包后会失效，更好的写法是 `AudioSystem.getAudioInputStream(getClass().getResource("/111.wav"))`；而存档文件需要写入，不能放进 classpath，应放到用户目录（Q3）。
+
+### 三、退出处理与资源关闭
+
+### Q6：项目在窗口关闭时存盘，还有什么方式能在程序退出时执行收尾逻辑？【中频】
+
+- 本项目做法：`addWindowListener(new WindowAdapter(){ windowClosing(...) { Recorder.keepRecord(); System.exit(0); } })`（详见上文第二节 2.3）。只有“点窗口关闭按钮”时才会存盘。
+- **JVM 关闭钩子**：`Runtime.getRuntime().addShutdownHook(Thread hook)`，注册一个**尚未启动**的线程，JVM 关闭时执行：
+
+  ```java
+  Runtime.getRuntime().addShutdownHook(new Thread(Recorder::keepRecord));
+  ```
+
+  - 会执行的情况：最后一个非守护线程结束（正常退出）、调用 `System.exit()`、用户按 `Ctrl+C`（SIGINT）、系统发送 SIGTERM（如普通 `kill`、系统关机）；
+  - **不会执行**的情况：`kill -9`（SIGKILL）强杀、`Runtime.halt()`、JVM 崩溃、断电；
+  - 多个钩子**并发执行、顺序不确定**；钩子中应快速完成，不要再调用 `System.exit()`（会导致阻塞）。
+- 二者对比：窗口监听只覆盖“关窗口”这一种退出路径；关闭钩子覆盖面更广（如收到 SIGTERM，在 IDEA 中点击停止按钮通常也会先发送终止信号）。但关闭钩子执行时其他线程（敌人坦克线程）可能仍在运行、Swing 也可能已在关闭中，要注意数据一致性。
+- 更稳妥的做法：除了退出时存盘，还可以**定期自动存盘**，避免异常退出时丢失全部进度。
+- 补充 `JFrame` 的 `setDefaultCloseOperation`：`HIDE_ON_CLOSE`（`JFrame` 默认值，只隐藏窗口）、`DISPOSE_ON_CLOSE`、`EXIT_ON_CLOSE`（调用 `System.exit`）、`DO_NOTHING_ON_CLOSE`（完全交给 `windowClosing` 处理）。
+
+### Q7：IO 流为什么必须关闭？`try-with-resources` 有什么好处？【高频】
+
+- 必须关闭的原因：
+  1. 流占用**操作系统资源**（文件句柄/描述符），不关闭会导致句柄泄漏，达到上限后无法再打开文件；在 Windows 上未关闭的文件还可能无法删除或修改；
+  2. **缓冲流的数据在缓冲区中**，不 `flush()`/`close()` 数据就不会真正写入文件——本项目 `keepRecord()` 如果忘记 `close()`，存档文件可能是空的（上文第二节 2.3 注意点 2）。
+- 关闭包装流时只需**关闭最外层的处理流**，它会关闭内部的节点流（`BufferedWriter.close()` 会先 flush 再关闭 `FileWriter`）。
+- 传统写法要在 `finally` 中判空、再 try-catch `close()` 的异常，代码冗长。**JDK 7 起的 `try-with-resources`**：
+
+  ```java
+  try (BufferedWriter bw = new BufferedWriter(new FileWriter(recordFile))) {
+      bw.write(allEnemyTankNum + "");
+      bw.newLine();
+  } catch (IOException e) {
+      e.printStackTrace();
+  }   // 无论是否异常，都会自动调用 bw.close()
+  ```
+
+  - 资源类必须实现 **`AutoCloseable`**（`Closeable` 是它的子接口）；
+  - 多个资源用 `;` 分隔，按**声明的相反顺序**关闭；
+  - 如果 try 块和 `close()` 都抛出异常，`close()` 的异常会作为**被抑制异常（suppressed）**附加到主异常上（`e.getSuppressed()`），不会像 `finally` 写法那样把主异常覆盖掉；
+  - JDK 9 起可以在括号中直接引用外部声明的 effectively final 资源变量：`try (bw) { ... }`。
+
+### Q8：播放背景音乐为什么要单独开一个线程？【中频】
+
+- `AePlayWave` 用的是 `SourceDataLine`：循环“读一块音频数据 → `auline.write()` 写到声卡”，`write()` 在缓冲区满时会**阻塞**，直到声卡消耗掉数据，整个播放过程持续到音乐结束（详见上文第三节 3.3）。
+- 如果在 `main` 线程或 EDT 中执行：在 EDT 中会导致界面无法响应和重绘（“卡死”）；在主线程中则主线程被卡住，后续初始化代码无法执行。所以要放到**独立线程**中，与游戏逻辑并发执行。
+- 这和“耗时操作不要放在 EDT 上”是同一个原则（第 16 章面试重点 Q5）。
+- 补充：短音效或需要循环播放时可以用 `javax.sound.sampled.Clip`：一次性把音频加载到内存，`clip.start()` 是**非阻塞**的（播放由音频系统在后台完成），`clip.loop(Clip.LOOP_CONTINUOUSLY)` 可循环播放；`SourceDataLine` 是流式播放，适合较长的音频。`javax.sound.sampled` 默认支持 WAV、AU、AIFF，不支持 MP3。
+
+### Q9：存盘时敌人坦克线程还在运行，会有什么问题？如何保证存档文件的完整性？【中频】
+
+- 并发问题：`keepRecord()` 在 EDT 中遍历 `enemyTanks`，而面板线程可能同时从集合中 `remove` 被击中的坦克、敌人线程在修改坐标——可能出现越界异常，或读到的 `x`、`y`、`direct` 不是同一时刻的值（数据不一致）。解决：存盘时对集合加锁 `synchronized (enemyTanks)` 并在同一把锁下修改集合，或先拷贝一份快照再写；或者在存盘前先停止游戏线程。
+- 文件完整性：`new FileWriter(file)` 会**先清空原文件**再写入，如果写到一半程序崩溃或断电，旧存档已被破坏、新存档不完整。常见做法是**先写临时文件，写完后再原子替换**：
+
+  ```java
+  Path tmp = Path.of("record.txt.tmp"), target = Path.of("record.txt");
+  Files.write(tmp, lines, StandardCharsets.UTF_8);
+  Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+  ```
+
+- 读档时也要做**容错**：文件不存在（0.6 版已处理，见上文第三节 3.1）、格式错误（`NumberFormatException`、字段数不足）时应提示并开新游戏，而不是让程序崩溃。
+
+### 四、项目总结
+
+### Q10：如何介绍这个坦克大战项目？用到了哪些技术和设计思想？有什么可以改进的地方？【高频】
+
+介绍思路（背景 → 功能 → 技术 → 难点 → 改进）：
+
+- **功能**：基于 Java Swing 的单机坦克大战，支持键盘控制坦克移动和发射子弹、敌人坦克自动移动和射击、命中检测与爆炸效果、敌人防重叠、击毁计数、退出存盘与继续上局、背景音乐（版本演进详见上文第四节）。
+- **技术点**：
+  - GUI 绘图：`JFrame` + `JPanel` + `paint`/`repaint`，“修改数据 → 重绘”的动画原理；
+  - 事件处理：委派事件模型，`KeyListener`、`WindowAdapter`；
+  - 多线程：子弹、敌人坦克、面板刷新、音乐播放都是独立线程，通过 `isLive` 标志位控制线程退出，使用 `Vector` 存放共享数据；
+  - IO：`BufferedReader/BufferedWriter` 实现存档读档，`File.exists()` 处理首次启动；
+  - 碰撞检测：基于矩形区域的命中检测和防重叠判断。
+- **设计思想**：
+  - 面向对象：`Tank` 父类抽取坐标、方向、移动等共性，`Hero`/`EnemyTank` 继承（**继承复用**）；`hitTank(Shot, Tank)` 参数用父类类型，敌我通用（**多态**）；
+  - **数据与绘制分离**：各线程只修改模型数据，`paint` 只负责按数据绘制，类似 MVC 中模型与视图的分离；
+  - **观察者模式**（事件监听器）、**适配器模式**（`WindowAdapter`）；
+  - `Recorder` 作为**静态工具类**集中管理记录和存档逻辑，单一职责；
+  - 通过 `setXxx` 注入依赖（`Recorder.setEnemyTanks`、`EnemyTank.setEnemyTanks`），对象之间共享数据而不互相创建。
+- **遇到的问题与改进**（体现思考深度，可结合前面各章面试重点）：
+  1. 每个对象一个线程，线程多、并发问题多 → 改为单线程游戏主循环或定时器（第 18 章面试重点 Q1）；
+  2. `Vector` 复合操作非原子、遍历时修改 → 加锁 / `CopyOnWriteArrayList` / 迭代器删除（第 18 章 Q3~Q5）；
+  3. 子类重复定义 `isLive` 导致属性隐藏、线程不退出 → 删除重复字段，用方法访问（第 18 章 Q9）；
+  4. 存档路径写死、Windows 分隔符、`src` 目录打包后不存在 → 用户目录 + `Path`；资源用 `getResource` 加载（本章 Q3~Q5）；
+  5. 存档非原子写入、读档缺少格式容错 → 临时文件 + 原子替换、异常处理（本章 Q9）；
+  6. 可扩展方向：关卡、道具、多人联网（Socket，第 21 章网络编程）、存档改为 JSON。
+
+---
+
 ## 本章重点回顾
 
 - [ ] 防重叠：`EnemyTank` 通过 `setEnemyTanks` 共享面板的敌人集合；`isTouchEnemyTank()` 按当前方向检查车头两个角是否落入其他坦克矩形（对方上下 40×60、左右 60×40），排除自己 `enemyTank != this`；移动条件改为“边界 && `!isTouchEnemyTank()`”。

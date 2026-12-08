@@ -21,7 +21,8 @@
 14. [通过反射调用方法](#14-通过反射调用方法)
 15. [课后作业](#15-课后作业)
 16. [拓展：Java 程序操作 MySQL](#16-拓展java-程序操作-mysql)
-17. [本章重点回顾](#本章重点回顾)
+17. [面试重点](#面试重点)
+18. [本章重点回顾](#本章重点回顾)
 
 ---
 
@@ -700,6 +701,391 @@ connection.close();
 ```
 
 驱动类名以字符串形式给出，换成别的数据库只需换驱动类名和 URL，这和第 1 节“配置文件 + 反射”的思想完全一致。详细内容见第 25 章。
+
+---
+
+## 面试重点
+
+> 本节按主题整理反射与类加载相关的常见面试题。【高频】表示几乎必问，【中频】表示常作为追问出现。正文已讲透的内容只给结论并注明“详见上文第 X 节”。
+> 文中涉及版本差异的结论均注明 JDK 版本；标注“本机 JDK 21 实测”的结果是在 Temurin 21 上运行验证过的。
+
+### 一、反射基础
+
+### Q1：什么是反射？有哪些典型应用场景？【高频】
+
+- **定义**：程序在**运行期**通过 `Class` 对象获取任意类的结构信息（构造器、字段、方法、注解、泛型签名等），并能动态创建对象、读写字段、调用方法的能力。核心入口是 `Class`，详见上文第 2、3 节。
+- **典型场景**：
+  - **Spring IoC**：根据 XML/注解中的类名用反射实例化 Bean，再通过 `Field.set` / setter 的 `Method.invoke` 完成依赖注入。
+  - **动态代理 / AOP**：JDK 动态代理的 `InvocationHandler.invoke(proxy, method, args)` 里拿到的就是 `Method` 对象，最终 `method.invoke(target, args)`。
+  - **注解解析**：Spring MVC 的 `@RequestMapping`、JUnit 的 `@Test`、Lombok 以外的大部分运行期注解，都靠 `getAnnotation` 读取。
+  - **JDBC 驱动加载**：`Class.forName("com.mysql.cj.jdbc.Driver")` 触发驱动类初始化完成注册（见第 25 章）。
+  - **ORM / 序列化**：MyBatis、Jackson、Gson 通过反射把结果集或 JSON 填充到 JavaBean。
+  - **IDE / 调试工具**：代码提示、对象属性查看。
+
+### Q2：反射的优缺点？【高频】
+
+| 优点 | 缺点 |
+| --- | --- |
+| 运行期动态加载、动态调用，配合配置文件实现解耦（OCP），是框架的基础 | **性能开销**：方法查找、参数装箱和 `Object[]` 包装、访问检查、难以被 JIT 内联 |
+| 可以访问编译期未知的类 | **破坏封装**：`setAccessible(true)` 可访问 private 成员，甚至破坏单例 |
+| 统一处理各种类型（通用工具、序列化） | **绕过编译期检查**：方法名、字段名写错只有运行时才报错；可绕过泛型检查 |
+| | 代码可读性差，重构工具难以追踪；在 JDK 9+ 模块系统下受访问限制 |
+
+### Q3：获取 Class 对象有哪几种方式？有什么区别？【高频】
+
+常用 4 种（另外基本类型 `int.class` 与 `Integer.TYPE` 共 6 种，详见上文第 7 节）：
+
+| 方式 | 是否触发类初始化（执行 static 块） | 场景 |
+| --- | --- | --- |
+| `Class.forName("全类名")` | **会**（单参数版本默认 `initialize = true`） | 配置文件、驱动加载 |
+| `类名.class` | **不会**，只加载 | 参数传递，如 `getMethod("m", String.class)` |
+| `对象.getClass()` | 对象都 new 出来了，类早已初始化 | 已有实例时，获取**运行类型** |
+| `classLoader.loadClass("全类名")` | **不会**，只加载（连链接都可能推迟） | 自定义类加载、延迟初始化 |
+
+无论哪种方式，同一个类加载器下拿到的都是**同一个** `Class` 对象。
+
+### Q4：`Class.forName` 和 `ClassLoader.loadClass` 的区别？【高频】
+
+```java
+// Class.forName 的重载
+Class.forName(String name);                                        // 等价于下面 initialize = true，使用调用者的类加载器
+Class.forName(String name, boolean initialize, ClassLoader loader);
+
+// ClassLoader
+protected Class<?> loadClass(String name, boolean resolve);       // public 的 loadClass(name) 传 resolve = false
+```
+
+| | `Class.forName(name)` | `ClassLoader.loadClass(name)` |
+| --- | --- | --- |
+| 初始化 | 执行 `<clinit>`（静态代码块、静态变量赋值） | 不初始化，只完成加载 |
+| 类加载器 | 调用者所在类的类加载器（可通过三参数版本指定） | 当前这个 `ClassLoader` 实例 |
+| 典型应用 | JDBC 注册驱动（依赖 static 块） | Spring 加载类时为了**延迟初始化**常用 `loadClass` 或 `forName(name, false, cl)` |
+
+验证（本机 JDK 21 实测）：`ClassLoader.getSystemClassLoader().loadClass("R$C")` 不输出静态块内容，随后 `Class.forName("R$C")` 才输出。
+
+### Q5：`getFields` 和 `getDeclaredFields`（以及 Method、Constructor 对应方法）的区别？【中频】
+
+| 方法 | 访问修饰符 | 是否包含父类 |
+| --- | --- | --- |
+| `getFields()` / `getMethods()` | 只有 **public** | **包含**父类、父接口继承来的 public 成员 |
+| `getDeclaredFields()` / `getDeclaredMethods()` | **所有**修饰符（含 private） | **只含本类**声明的，不含继承 |
+| `getConstructors()` / `getDeclaredConstructors()` | 同上 | 构造器**不继承**，都只看本类 |
+
+追问：想拿父类的 private 字段怎么办？—— 循环 `cls.getSuperclass()` 逐层调用 `getDeclaredFields()`（Spring 的 `ReflectionUtils.doWithFields` 就是这么做的）。详见上文第 11 节。
+
+### Q6：`Class.newInstance()` 为什么被废弃？该用什么替代？【中频】
+
+- `Class.newInstance()` 自 **JDK 9** 起标记 `@Deprecated`。原因：
+  1. 只能调用**无参**构造器；
+  2. 它会把构造器抛出的**任何异常（包括受检异常）原样抛出**，绕过了编译期的受检异常检查。
+- 替代写法：
+
+```java
+Object o = cls.getDeclaredConstructor().newInstance();
+// 构造器内部抛出的异常会被包装成 InvocationTargetException，可通过 getCause() 拿到原始异常
+```
+
+### Q7：反射能绕过泛型检查吗？运行期能拿到泛型信息吗？【中频】
+
+- **能绕过**：泛型在编译后被**擦除**，`List<Integer>` 的 `add` 方法在字节码层面是 `add(Object)`：
+
+```java
+List<Integer> list = new ArrayList<>();
+list.getClass().getMethod("add", Object.class).invoke(list, "str");
+System.out.println(list); // [str]（本机 JDK 21 实测），取出时按 Integer 使用才会 ClassCastException
+```
+
+- **能部分拿到**：擦除的是“运行时对象的类型参数”，但**类、字段、方法签名上声明的泛型**会保存在 class 文件的 `Signature` 属性中，可以用 `Field.getGenericType()`、`Method.getGenericReturnType()`、`Class.getGenericSuperclass()` 得到 `ParameterizedType`。
+- 应用：Gson 的 `new TypeToken<List<User>>(){}`、Jackson 的 `new TypeReference<List<User>>(){}` —— 利用**匿名子类**把泛型固化到父类签名里，再用 `getGenericSuperclass()` 读出来。
+
+### 二、性能与安全
+
+### Q8：反射为什么慢？如何优化？【高频】
+
+**慢的原因**：
+
+1. **查找开销**：`getMethod` / `getDeclaredField` 要按名字遍历成员，而且每次返回的都是 `Method` 的**拷贝**；
+2. **调用开销**：参数要装进 `Object[]`，基本类型要装箱/拆箱，返回值要强转；
+3. **访问检查**：每次 `invoke` 默认都要校验调用者是否有权限；
+4. **JIT 难优化**：反射调用对 JIT 来说是“黑盒”，难以内联和逃逸分析。
+5. 实现细节（版本相关）：JDK 8 中 `Method.invoke` 前 15 次走 `NativeMethodAccessorImpl`（JNI），超过阈值（`sun.reflect.inflationThreshold`，默认 15）后动态生成字节码访问器 `GeneratedMethodAccessorN`，这称为 **inflation** 机制；**JDK 18（JEP 416）** 起核心反射改为基于 `MethodHandle` 实现。
+
+**优化手段**：
+
+| 手段 | 说明 |
+| --- | --- |
+| **缓存** `Class`/`Method`/`Field`/`Constructor` | 最有效：查找只做一次，存到 static 字段或 `ConcurrentHashMap` 里（Spring、MyBatis 的 `Reflector` 都这样做） |
+| `setAccessible(true)` | 关闭访问检查，有一定提升，详见上文第 4 节 |
+| `MethodHandle` / `VarHandle`（JDK 7 / JDK 9） | 声明为 `static final` 时可被 JIT 当作常量内联，接近直接调用 |
+| `LambdaMetafactory` 生成函数式接口实现 | 把反射调用转成普通接口调用 |
+| 字节码生成（ReflectASM、ByteBuddy、CGLIB 的 FastClass） | 生成直接调用的类，绕开反射 |
+| 热点路径避免反射 | 框架通常在启动时反射、运行时走缓存或生成的代码 |
+
+### Q9：反射能修改 final 字段吗？【中频】
+
+分情况（本机 JDK 21 实测）：
+
+| 字段类型 | `setAccessible(true)` 后 `field.set` |
+| --- | --- |
+| 非 static 的 final 实例字段 | **可以修改**成功 |
+| `static final` 字段 | 抛 `IllegalAccessException` |
+| `record` 的字段（JDK 16 正式）、隐藏类（hidden class，JDK 15）的 final 字段 | 抛 `IllegalAccessException`，规定不可修改 |
+
+注意：
+
+1. **编译期常量会被内联**：`private final int x = 1;` 这种用常量表达式初始化的 final 字段，javac 会把读取处直接替换成 `1`。反射改了字段值，`field.get(a)` 得到 100，但 `a.getX()` 仍返回 1。对 `final Integer y = 2` 这种非编译期常量，修改后 getter 能看到新值。
+2. 老技巧“反射去掉 `Field.modifiers` 的 FINAL 位再改 static final”在 **JDK 12+** 失效：`Field.class.getDeclaredField("modifiers")` 直接抛 `NoSuchFieldException`。
+3. 趋势：**JDK 26（JEP 500，Prepare to Make Final Mean Final）** 起，通过深度反射修改 final 字段会发出警告，未来版本计划默认禁止。
+
+### Q10：为什么 JDK 17 上 `setAccessible(true)` 访问 JDK 内部成员会报错？【中频】
+
+- **JDK 9** 引入模块系统（JPMS），模块没有 `opens` 的包，外部不能做“深度反射”。
+- JDK 9～15：默认 `--illegal-access=permit`，只打印警告；**JDK 16（JEP 396）** 默认改为 deny；**JDK 17（JEP 403）** 强封装，`--illegal-access` 选项失效。
+- 结果：`String.class.getDeclaredField("value").setAccessible(true)` 抛 `java.lang.reflect.InaccessibleObjectException`（本机 JDK 21 实测）。
+- 解决：启动参数 `--add-opens java.base/java.lang=ALL-UNNAMED`；或者自己的模块在 `module-info.java` 里 `opens` 对应包。这也是老版本框架升级 JDK 17 时最常见的报错之一。
+
+### Q11：反射如何破坏单例？怎么防御？【高频】
+
+```java
+Constructor<Singleton> c = Singleton.class.getDeclaredConstructor();
+c.setAccessible(true);                 // 暴破私有构造器
+Singleton s2 = c.newInstance();        // 得到第二个实例，单例被破坏
+```
+
+防御方式：
+
+1. **构造器中检查**：已有实例就抛异常。
+
+   ```java
+   private Singleton() {
+       if (INSTANCE != null) throw new IllegalStateException("单例不允许重复创建");
+   }
+   ```
+
+   局限：懒汉式下，若反射先于 `getInstance()` 调用，仍可能创建多个；用标志位也能被反射改回去。
+
+2. **枚举单例（推荐，《Effective Java》）**：`Constructor.newInstance` 源码中判断目标是枚举就抛 `IllegalArgumentException: Cannot reflectively create enum objects`（本机 JDK 21 实测）。枚举还天然防止**反序列化**破坏单例。
+3. 非枚举单例防反序列化：实现 `readResolve()` 返回 `INSTANCE`。
+
+### 三、类加载
+
+### Q12：类加载的过程（类的生命周期）是什么？【高频】
+
+```text
+加载 → 验证 → 准备 → 解析 → 初始化 → 使用 → 卸载
+        └──── 连接（Linking）────┘
+```
+
+| 阶段 | 要点（详见上文第 10 节） |
+| --- | --- |
+| 加载 | ① 通过全限定名获取二进制字节流（来源可以是 jar、网络、动态生成）；② 把字节流代表的静态结构转为方法区（JDK 8+ 为元空间）的运行时数据结构；③ 在堆中生成 `java.lang.Class` 对象 |
+| 验证 | 文件格式（魔数 `0xCAFEBABE`）、元数据、字节码、符号引用验证 |
+| 准备 | 为**静态变量**分配内存并设**零值**；`static final` 编译期常量直接赋值 |
+| 解析 | 符号引用 → 直接引用；JVM 规范允许解析在初始化**之后**再进行（支持运行期动态绑定） |
+| 初始化 | 执行 `<clinit>()`，JVM 保证多线程下只执行一次（加锁） |
+
+加载、验证、准备、初始化、卸载的**开始顺序**是确定的，但各阶段可以交叉进行。
+
+### Q13：什么时候会触发类的初始化？什么是被动引用？【高频】
+
+JVM 规范规定**有且只有**以下情况必须立即初始化（**主动引用**）：
+
+1. 遇到 `new`、`getstatic`、`putstatic`、`invokestatic` 字节码指令：new 对象、读写静态字段（**编译期常量除外**）、调用静态方法；
+2. 使用反射调用类时，如 `Class.forName(name)`；
+3. 初始化一个类时，若父类还没初始化，先初始化父类（接口例外：子接口初始化不要求父接口初始化）；
+4. 虚拟机启动时，包含 `main` 方法的主类；
+5. `MethodHandle` 解析结果为 `REF_getStatic`、`REF_putStatic`、`REF_invokeStatic`、`REF_newInvokeSpecial` 时；
+6. JDK 8+：接口定义了 `default` 方法时，实现类初始化前要先初始化该接口。
+
+**被动引用**（不会触发初始化）的三个经典例子（本机 JDK 21 实测）：
+
+```java
+class P { static { System.out.println("P init"); } static int v = 1; static final int C = 2; }
+class C extends P { static { System.out.println("C init"); } }
+
+System.out.println(C.v);   // 只输出 P init：通过子类引用父类静态字段，只初始化父类
+C[] arr = new C[3];        // 什么都不输出：数组类型由 JVM 直接创建，不初始化元素类型
+System.out.println(P.C);   // 什么都不输出：编译期常量在编译时已放进调用方的常量池
+```
+
+### Q14：父子类的静态代码块、构造代码块、构造器执行顺序？【高频】
+
+`new Son()` 时：
+
+1. 父类静态变量赋值和静态代码块（按源码顺序）
+2. 子类静态变量赋值和静态代码块（按源码顺序）
+3. 父类实例变量赋值和普通代码块（按源码顺序）
+4. 父类构造器
+5. 子类实例变量赋值和普通代码块（按源码顺序）
+6. 子类构造器
+
+前两步对应类初始化 `<clinit>()`，只执行一次；后四步对应对象初始化 `<init>()`，每次 new 都执行。追问常见陷阱：父类构造器中调用被子类重写的方法，此时子类字段还是零值。
+
+### Q15：Java 有哪些类加载器？JDK 9 前后有什么变化？【高频】
+
+| JDK 8 及以前 | JDK 9 及以后 | 负责加载 |
+| --- | --- | --- |
+| **Bootstrap ClassLoader**（C++ 实现） | Bootstrap ClassLoader（仍由 JVM 实现） | JDK 8：`jre/lib/rt.jar` 等核心类库；JDK 9+：`java.base` 等核心模块 |
+| **Extension ClassLoader**（`sun.misc.Launcher$ExtClassLoader`） | **Platform ClassLoader**（`jdk.internal.loader.ClassLoaders$PlatformClassLoader`） | JDK 8：`jre/lib/ext` 目录；JDK 9+：部分平台模块（如 `java.sql`） |
+| **Application ClassLoader**（`sun.misc.Launcher$AppClassLoader`） | Application ClassLoader（`ClassLoaders$AppClassLoader`） | 用户 classpath（以及 module path 上的应用模块） |
+| 自定义类加载器 | 自定义类加载器 | 用户指定来源 |
+
+要点：
+
+- Bootstrap 加载的类调用 `getClassLoader()` 返回 **`null`**（`String.class.getClassLoader()` 为 null）。
+- JDK 9 **移除了扩展机制**（`jre/lib/ext`、`java.ext.dirs`），Platform 和 App 类加载器也**不再继承 `URLClassLoader`**，以前把 `getSystemClassLoader()` 强转成 `URLClassLoader` 的代码会抛 `ClassCastException`。
+- 本机 JDK 21 输出：`AppClassLoader` 的 parent 是 `PlatformClassLoader`，再往上是 `null`（Bootstrap）。
+- JDK 9+ 的委派也有调整：Platform/App 加载器收到请求时，会先看这个包属于哪个已命名模块，直接交给负责该模块的加载器。
+
+### Q16：什么是双亲委派模型？有什么好处？【高频】
+
+**原理**：类加载器收到加载请求时，先**委派给父加载器**，父加载器无法完成（在自己的搜索范围找不到）时，子加载器才自己尝试加载。这里的“父子”是**组合关系**（`parent` 字段），不是继承。
+
+`ClassLoader.loadClass` 核心源码（简化）：
+
+```java
+protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+    synchronized (getClassLoadingLock(name)) {
+        Class<?> c = findLoadedClass(name);          // 1. 已经加载过就直接返回
+        if (c == null) {
+            try {
+                if (parent != null) {
+                    c = parent.loadClass(name, false); // 2. 委派给父加载器
+                } else {
+                    c = findBootstrapClassOrNull(name); // 父为 null 表示委派给 Bootstrap
+                }
+            } catch (ClassNotFoundException e) { }
+            if (c == null) {
+                c = findClass(name);                  // 3. 父加载器都找不到，自己加载
+            }
+        }
+        if (resolve) resolveClass(c);
+        return c;
+    }
+}
+```
+
+**好处**：
+
+1. **避免重复加载**：父加载器加载过的类，子加载器不会再加载一遍，保证同一个类只有一份 `Class`。
+2. **安全，防止核心 API 被篡改**：自己写一个 `java.lang.String` 放在 classpath，请求会委派到 Bootstrap，加载的永远是 JDK 的 `String`。即使自定义类加载器绕开委派，`defineClass` 也会对 `java.*` 包名抛 `SecurityException: Prohibited package name`。
+3. 补充：**类的唯一性 = 类加载器 + 全限定名**。同一个 class 文件被两个不同的类加载器加载，得到的是两个不同的类，相互强转会 `ClassCastException`。
+
+### Q17：如何打破双亲委派？有哪些典型案例？【高频】
+
+打破方式：**重写 `loadClass`**，改变“先父后子”的顺序（只重写 `findClass` 不会打破委派）。
+
+| 案例 | 为什么要打破 | 做法 |
+| --- | --- | --- |
+| **SPI 机制（JDBC、JNDI 等）** | `DriverManager`、`ServiceLoader` 在核心类库中由 Bootstrap 加载，但具体实现（如 `com.mysql.cj.jdbc.Driver`）在 classpath 上，Bootstrap 看不到（父加载器需要“反向”加载子加载器的类） | **线程上下文类加载器**：`ServiceLoader.load(Driver.class)` 内部用 `Thread.currentThread().getContextClassLoader()`（默认是 App 类加载器）去加载实现类 |
+| **Tomcat** | 同一个容器中多个 Web 应用可能依赖同一个库的不同版本，需要**隔离**；同时容器自身的类也要与应用隔离 | 每个 Web 应用一个 `WebappClassLoader`，**先自己加载 `/WEB-INF/classes` 和 `/WEB-INF/lib`**，找不到再委派父加载器（但 JRE 核心类仍会先交给上层，防止覆盖） |
+| **OSGi / 热部署** | 模块化热插拔，需要网状的委派关系 | 每个 Bundle 一个类加载器，按导入导出规则互相委派 |
+| JDK 1.2 之前的代码 | 历史原因，双亲委派是 JDK 1.2 才引入的 | 早期自定义加载器直接重写 `loadClass` |
+
+### Q18：如何自定义类加载器？有什么用途？【中频】
+
+继承 `ClassLoader`，**重写 `findClass`**（保持双亲委派），在里面读取字节码并调用 `defineClass`：
+
+```java
+public class MyClassLoader extends ClassLoader {
+    private final Path root;
+    public MyClassLoader(Path root) { this.root = root; }
+
+    @Override
+    protected Class<?> findClass(String name) throws ClassNotFoundException {
+        Path file = root.resolve(name.replace('.', '/') + ".class");
+        try {
+            byte[] bytes = Files.readAllBytes(file);
+            // 这里可以先解密 bytes
+            return defineClass(name, bytes, 0, bytes.length);
+        } catch (IOException e) {
+            throw new ClassNotFoundException(name, e);
+        }
+    }
+}
+
+Class<?> cls = new MyClassLoader(Path.of("D:/classes")).loadClass("com.hspedu.Cat");
+```
+
+用途：从网络、数据库等非标准来源加载类；**字节码加密/解密**防反编译；**热部署**（每次用新的类加载器加载新版本）；**类隔离**（插件化、中间件隔离依赖冲突）。
+
+### Q19：类什么时候会被卸载？【中频】
+
+同时满足三个条件，类才**可能**在 GC 时被卸载：
+
+1. 该类的所有实例都已被回收；
+2. 加载该类的 `ClassLoader` 实例已被回收；
+3. 该类的 `Class` 对象没有在任何地方被引用（无法通过反射访问）。
+
+推论：Bootstrap、Platform、App 类加载器在 JVM 运行期间一直存在，它们加载的类**基本不会卸载**；只有自定义类加载器加载的类才可能被卸载（热部署的基础）。大量动态生成类且类加载器不释放，会导致元空间（JDK 8+，`Metaspace`）OOM。
+
+### 四、代理与框架
+
+### Q20：JDK 动态代理和 CGLIB 有什么区别？Spring 用哪个？【高频】
+
+| | JDK 动态代理 | CGLIB |
+| --- | --- | --- |
+| 原理 | 运行期生成一个 `extends Proxy implements 目标接口` 的类，方法调用转发到 `InvocationHandler.invoke` | 基于 ASM 生成目标类的**子类**，重写方法，调用转发到 `MethodInterceptor.intercept` |
+| 前提 | 目标类**必须实现接口**（只能代理接口中的方法） | 不需要接口，但**不能代理 `final` 类和 `final`/`private`/`static` 方法** |
+| 依赖 | JDK 自带 `java.lang.reflect.Proxy` | 第三方库（Spring 内置了重新打包的 `org.springframework.cglib`） |
+| 性能 | 早期 JDK 下比 CGLIB 慢，JDK 8 以后两者差距已经不大，不应作为选型主要依据 | 生成代理类较慢，调用时可用 FastClass 避免反射 |
+
+```java
+UserService proxy = (UserService) Proxy.newProxyInstance(
+        target.getClass().getClassLoader(),
+        target.getClass().getInterfaces(),
+        (p, method, args) -> {
+            System.out.println("before " + method.getName());
+            Object result = method.invoke(target, args);   // 反射调用目标方法
+            System.out.println("after");
+            return result;
+        });
+```
+
+**Spring AOP 的选择**：Spring Framework 默认规则是目标实现了接口用 JDK 动态代理，否则用 CGLIB；**Spring Boot 2.x 起** `spring.aop.proxy-target-class` 默认为 `true`，即默认使用 CGLIB。另外，原版 cglib 项目已停止维护，新项目通常使用 ByteBuddy。
+
+### Q21：Spring IoC 是怎么用反射创建和注入 Bean 的？【中频】
+
+简化流程（对应本章第 1 节“配置文件 + 反射”的思想）：
+
+1. 读取 XML 或扫描 `@Component` 等注解，把类名、作用域、属性等信息封装为 `BeanDefinition`；
+2. 根据类名 `Class.forName` / `ClassLoader.loadClass` 得到 `Class`；
+3. 推断构造器，`constructor.newInstance(args)` 实例化；
+4. 依赖注入：`@Autowired` 字段用 `field.setAccessible(true)` + `field.set(bean, dep)`；setter 注入用 `method.invoke(bean, dep)`；
+5. 执行 `@PostConstruct`（反射调用）、`BeanPostProcessor`，需要 AOP 时在这里生成代理对象。
+
+### Q22：如何用“注解 + 反射”实现一个简单框架？【中频】
+
+以“模拟 JUnit 执行带 `@MyTest` 的方法”为例：
+
+```java
+@Retention(RetentionPolicy.RUNTIME)   // 关键：必须保留到运行期，反射才能读到
+@Target(ElementType.METHOD)
+@interface MyTest { }
+
+public class MiniJUnit {
+    public static void run(Class<?> cls) throws Exception {
+        Object o = cls.getDeclaredConstructor().newInstance();
+        for (Method m : cls.getDeclaredMethods()) {
+            if (m.isAnnotationPresent(MyTest.class)) {
+                m.setAccessible(true);
+                try {
+                    m.invoke(o);
+                    System.out.println(m.getName() + " 通过");
+                } catch (InvocationTargetException e) {      // 测试方法内部抛出的异常
+                    System.out.println(m.getName() + " 失败：" + e.getCause());
+                }
+            }
+        }
+    }
+}
+```
+
+要点：
+
+- `@Retention` 有 `SOURCE`（如 `@Override`，编译后丢弃）、`CLASS`（默认值，保留在 class 文件但运行期读不到）、`RUNTIME` 三种，**只有 `RUNTIME` 能被反射读取**。
+- `getDeclaredMethods()` 返回的顺序**不保证**与源码顺序一致，框架需要排序时要自己处理。
+- 同样的套路可以实现简易的依赖注入（`@MyAutowired` 字段 + `field.set`）、ORM 映射（`@Table`/`@Column` + 字段名拼 SQL）、参数校验（`@NotNull` + `field.get` 判空）。
 
 ---
 

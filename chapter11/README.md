@@ -754,6 +754,179 @@ switch (green) {               // case 后直接写枚举对象名
 
 ---
 
+## 面试重点
+
+> 本模块汇总与枚举、注解相关的常见 Java 面试题，不局限于课程源码。【高频】表示几乎必问，【中频】表示经常出现或作为追问。
+
+### （一）枚举
+
+### Q1：枚举的本质是什么？编译后是什么样子？【高频】
+
+- `enum` 是语法糖，编译后就是一个**继承 `java.lang.Enum` 的普通类**（详见上文第 1.4 节的 `javap` 结果）：
+  - 类被 `final` 修饰（不能被继承）；
+  - 每个枚举常量都是该类的 `public static final` 实例，在**静态代码块**中创建；
+  - 构造器是 `private` 的，编译器会额外加上 `String name, int ordinal` 两个参数，传给父类 `Enum(String name, int ordinal)`；
+  - 编译器还生成一个私有的 `$VALUES` 数组保存全部常量。
+- **`values()` 和 `valueOf(String)` 是编译器生成的静态方法**，在 `Enum` 类的源码里找不到：
+  - `values()` 返回 `$VALUES.clone()`，所以每次调用都会复制一个新数组；
+  - `valueOf(String)` 内部调用 `Enum.valueOf(Class<T>, String)`，名字不存在时抛出 `IllegalArgumentException`，传 `null` 抛出 `NullPointerException`。
+- 补充：如果某个枚举常量带有类体（比如为每个常量重写方法），这个常量会被编译成匿名子类（如 `Season$1`），此时枚举类不再是 `final`，但依然不能被外部继承（JDK 17 起 JLS 描述为隐式 `sealed`）。
+
+### Q2：枚举可以继承其他类吗？可以实现接口吗？可以有抽象方法吗？【高频】
+
+- **不能继承其他类**：已经隐式继承了 `java.lang.Enum`，Java 是单继承。
+- **不能被继承**：枚举类隐式 `final`（或 `sealed`，见 Q1）。
+- **可以实现接口**，详见上文第 1.7 节。
+- **可以定义抽象方法**，此时每个枚举常量都必须通过类体实现它（常用于“策略枚举”）：
+
+```java
+public enum Operation {
+    PLUS  { public int apply(int a, int b) { return a + b; } },
+    MINUS { public int apply(int a, int b) { return a - b; } };
+
+    public abstract int apply(int a, int b);
+}
+Operation.PLUS.apply(1, 2);   // 3
+```
+
+- 构造器只能是 `private`（不写默认就是 `private`），枚举不能用 `new` 创建，也不能被反射创建、被 `clone()`（`Enum.clone()` 是 `final` 的且直接抛 `CloneNotSupportedException`）。
+
+### Q3：为什么枚举可以用 == 比较？Enum 中哪些方法是 final 的？【中频】
+
+- 每个枚举常量在 JVM 中**只有一个实例**（类初始化时创建一次，且无法通过 `new`、反射、克隆、反序列化产生新实例），所以 `==` 和 `equals()` 结果一致。
+- 用 `==` 更好：不会抛 NPE（`null == Color.RED` 为 `false`，而 `null.equals(...)` 会 NPE），而且编译期会检查类型是否兼容。
+- `Enum` 中 `equals()`、`hashCode()`、`compareTo()`、`name()`、`ordinal()`、`clone()` 都是 `final` 的；`toString()` 不是 `final`，可以重写（默认返回 `name()`）。
+- `compareTo()` 比较的是 `ordinal` 的差值（详见上文第 1.6 节）。
+
+### Q4：为什么枚举实现单例是最好的？【高频】
+
+```java
+public enum Singleton {
+    INSTANCE;
+    public void doSomething() { ... }
+}
+```
+
+- **线程安全**：枚举常量在静态代码块中创建，JVM 保证类初始化只执行一次且线程安全。
+- **防反射**：`Constructor.newInstance()` 发现目标是枚举类时抛出 `IllegalArgumentException("Cannot reflectively create enum objects")`。
+- **防序列化破坏**：枚举序列化时只写出常量的 `name()`，反序列化时用 `Enum.valueOf()` 找回已有常量，不会创建新对象，也不需要写 `readResolve()`。
+- 缺点：不是懒加载；不能继承别的类。
+- 其他单例写法的对比详见第 10 章面试重点 Q6～Q10。
+
+### Q5：枚举在 switch 中是如何实现的？【中频】
+
+- `switch` 支持枚举是从 **JDK 5** 开始的；`case` 后直接写常量名，不能写 `Season.SPRING`（详见上文第 1.8 节；JDK 21 起模式匹配 `switch` 允许写限定名）。
+- 原理：`switch` 本质只支持整数，编译器会利用枚举的 `ordinal()`。为了防止枚举类重新编译后常量顺序改变导致错乱，javac 会生成一个合成类（如 `Main$1`），里面有一个 `$SwitchMap$包名$Season` 数组，把 `ordinal()` 映射成 `case` 的编号：
+
+```java
+// 源码
+switch (season) { case SPRING: ...; case SUMMER: ...; }
+// 编译后大致等价于
+switch (Main$1.$SwitchMap$Season[season.ordinal()]) { case 1: ...; case 2: ...; }
+```
+
+- 所以 `switch` 的变量为 `null` 时，调用 `ordinal()` 会抛出 `NullPointerException`。
+- **JDK 14** 起正式支持 `switch` 表达式和箭头语法 `case SPRING -> ...`，作为表达式使用时如果覆盖了全部枚举常量，可以不写 `default`。
+
+### Q6：EnumMap 和 EnumSet 了解吗？为什么效率高？【中频】
+
+- **`EnumMap`**：key 必须是同一个枚举类型的 `Map`。内部用一个**数组**存 value，下标就是 key 的 `ordinal()`，没有哈希计算和冲突，性能比 `HashMap` 更好；遍历顺序就是常量声明顺序；不允许 `null` key。
+- **`EnumSet`**：元素是同一枚举类型的 `Set`，抽象类，通过静态工厂方法创建（`EnumSet.of()`、`allOf()`、`noneOf()`、`range()`）。内部用**位向量**实现：
+  - 枚举常量不超过 64 个时用 `RegularEnumSet`，一个 `long` 的每一位表示一个常量；
+  - 超过 64 个时用 `JumboEnumSet`，用 `long[]` 表示。
+  - `add`、`contains`、集合的并 / 交 / 差都是位运算，非常快。
+- 使用场景：用 `EnumSet` 代替位标志（如 `READ | WRITE`），用 `EnumMap` 做按枚举分类的统计。
+
+### Q7：枚举和常量（public static final int）相比有什么优势？【中频】
+
+| 对比项 | `int` / `String` 常量 | 枚举 |
+| --- | --- | --- |
+| 类型安全 | 否，任何 `int` 都能传入，编译器无法检查 | 是，只能传该枚举类型的值 |
+| 可读性 | 打印出来只是数字 | `toString()` 默认是常量名 |
+| 命名空间 | 需要加前缀区分（`COLOR_RED`） | 自带命名空间（`Color.RED`） |
+| 携带数据和行为 | 不能 | 可以有属性、方法、实现接口、抽象方法 |
+| 遍历 | 不方便 | `values()` |
+| 修改后的影响 | `static final` 常量被内联到调用方，常量值改了而调用方不重新编译会出错 | 不会被内联 |
+| 开销 | 小 | 每个常量是一个对象，内存稍大 |
+
+- 结论：取值有限且固定的场景，优先使用枚举（《Effective Java》第 34 条：用 enum 代替 int 常量）。
+
+### （二）注解
+
+### Q8：注解的本质是什么？【高频】
+
+- 注解本质上是一个**继承了 `java.lang.annotation.Annotation` 的接口**。用 `javap` 反编译 `@interface MyAnno` 可以看到：
+
+```java
+public interface MyAnno extends java.lang.annotation.Annotation {
+    public abstract String value();
+}
+```
+
+- 注解中的“属性”其实是接口中的**抽象方法**，`default` 值保存在 class 文件中。
+- 运行时通过反射 `getAnnotation()` 拿到的注解对象，是 JDK 用**动态代理**生成的代理对象（`$Proxy` 类，调用由 `AnnotationInvocationHandler` 处理，从一个 `Map<String, Object>` 中取出属性值）。
+- 注解本身不包含任何逻辑，**必须有人去解析它**才有作用（编译器、APT、反射框架）。
+
+### Q9：元注解有哪些？RetentionPolicy 的三种取值有什么区别？【高频】
+
+- 四个常用元注解：`@Retention`、`@Target`、`@Documented`、`@Inherited`（详见上文第 2.6 节）；**JDK 8** 新增了元注解 `@Repeatable`（允许同一个注解在同一位置重复使用）。
+- `RetentionPolicy` 三种取值：
+
+| 取值 | 保留到 | 能否反射获取 | 典型例子 |
+| --- | --- | --- | --- |
+| `SOURCE` | 源码，编译后丢弃 | 否 | `@Override`、`@SuppressWarnings`、Lombok 的 `@Getter` |
+| `CLASS`（**默认**） | class 文件，JVM 加载时丢弃 | 否 | 多用于字节码处理工具 |
+| `RUNTIME` | 运行时 | **能** | `@Deprecated`、`@FunctionalInterface`、Spring 的 `@Component`、`@Autowired` |
+
+- 自定义注解如果想在运行时通过反射读取，**必须**声明 `@Retention(RetentionPolicy.RUNTIME)`，否则 `getAnnotation()` 返回 `null`，这是最常见的坑。
+- `@Target` 的 `ElementType` 在 **JDK 8** 新增了 `TYPE_PARAMETER`、`TYPE_USE`（类型注解），**JDK 9** 新增了 `MODULE`。
+- `@Inherited` 的限制：只对**类上的注解**有效，只能从**父类**继承，**实现接口不会继承接口上的注解**，方法上的注解也不会被继承。
+
+### Q10：如何自定义一个注解并解析它？【高频】
+
+```java
+@Target(ElementType.METHOD)
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Log {
+    String value() default "";     // 只有一个名为 value 的属性时，使用时可以省略 "value="
+    int level() default 1;
+}
+
+public class UserService {
+    @Log(value = "添加用户", level = 2)
+    public void add() { }
+}
+
+// 通过反射解析
+for (Method m : UserService.class.getDeclaredMethods()) {
+    if (m.isAnnotationPresent(Log.class)) {
+        Log log = m.getAnnotation(Log.class);
+        System.out.println(m.getName() + " -> " + log.value() + ", " + log.level());
+    }
+}
+```
+
+- 注解属性的类型只能是：**基本类型、`String`、`Class`、枚举、注解，以及它们的一维数组**；不能是包装类或其他对象。
+- 属性的默认值和使用时赋的值都必须是**编译期常量**，**不能是 `null`**。
+- 实际开发中最常见的用法：自定义注解 + Spring AOP 实现日志、权限校验、限流、分布式锁等。
+
+### Q11：注解有哪些解析方式？APT 是什么？【中频】
+
+1. **编译器直接处理**：如 `@Override`、`@SuppressWarnings`、`@FunctionalInterface`，由 javac 校验或使用。
+2. **编译期注解处理器（APT，Annotation Processing Tool）**：基于 **JSR 269（JDK 6 起）** 的 `javax.annotation.processing` API，继承 `AbstractProcessor`，在编译期扫描注解并**生成新的源文件**或做检查。不影响运行时性能。典型例子：Lombok（它还借助 javac 内部 API 修改语法树，生成 getter/setter）、MapStruct、Dagger、AutoService。注解一般是 `SOURCE` 或 `CLASS` 级别。
+3. **运行时反射解析**：注解必须是 `RUNTIME` 级别，通过 `Class` / `Method` / `Field` / `Constructor` 的 `getAnnotation()`、`isAnnotationPresent()`、`getAnnotations()` 等方法读取。Spring、JUnit、MyBatis 等框架大量使用。有一定的反射开销，框架通常会缓存解析结果。
+4. **字节码工具**：如 ASM、Byte Buddy 在类加载时读取 `CLASS` / `RUNTIME` 级别的注解并修改字节码。
+
+### Q12：@Override、@FunctionalInterface 等内置注解有什么作用？不写 @Override 可以吗？【中频】
+
+- **`@Override`**：`SOURCE` 级别，只能修饰方法。让编译器检查该方法**是否真的重写**了父类方法或实现了接口方法，防止方法名拼错、参数类型写错时变成了“重载”而不自知。不写也能构成重写，但强烈建议写（详见上文第 2.3 节）。
+- **`@Deprecated`**：标记过时。**JDK 9** 起增加了 `since` 和 `forRemoval` 两个属性，`forRemoval = true` 表示未来会删除。
+- **`@SuppressWarnings`**：抑制编译器警告（详见上文第 2.5 节）。
+- **`@FunctionalInterface`**（JDK 8）：`RUNTIME` 级别，标记函数式接口，编译器校验该接口**有且只有一个抽象方法**（不计 `default`、`static` 方法和 `Object` 的 `public` 方法）。不写也可以用 Lambda，写上可以防止别人往接口里再加抽象方法。
+- **`@SafeVarargs`**（JDK 7）：抑制泛型可变参数的“堆污染”警告，只能用于不能被重写的方法（`static`、`final` 方法、构造器，**JDK 9** 起也可用于 `private` 方法）。
+
+---
+
 ## 本章重点回顾
 
 - [ ] 枚举适用于对象个数有限且固定的场景（季节、星期、性别、颜色等）。

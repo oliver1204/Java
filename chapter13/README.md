@@ -977,6 +977,271 @@ System.out.println(t1.intern() == t2);  // T：intern 返回池中地址
 
 ---
 
+## 面试重点
+
+> 本模块按主题汇总本章相关的常见 Java 面试题，标注【高频】/【中频】。与上文重复的结论只做提炼，细节见对应小节。
+
+### （一）String
+
+### Q1：String 为什么是不可变的？不可变有什么好处？【高频】
+
+**怎么做到不可变的**（详见上文 2.1、2.2）：
+
+- 类被 `final` 修饰，不能被继承，子类无法改写其行为；
+- 存放字符的数组 `value` 是 `private final` 的，外部无法访问，引用也不能改指向；
+- `String` 没有对外提供任何修改 `value` 内容的方法，`substring`、`replace`、`concat`、`toUpperCase` 等“修改”方法都返回**新的** `String` 对象。
+
+> `final` 只保证 `value` 引用不变，数组内容本身是可以改的；真正保证不可变的是“`private` + 不暴露修改方法 + 类不可继承”三者合力。
+
+**好处**：
+
+1. **字符串常量池得以实现**：多个引用可以安全地共享同一个字符串对象，节省内存；如果可变，一个引用的修改会影响所有引用。
+2. **缓存 hashCode**：`String` 内部用 `hash` 字段缓存哈希值，只需计算一次，因此非常适合作为 `HashMap` 的 key。
+3. **线程安全**：不可变对象天然线程安全，可以在多线程间自由共享，无需同步。
+4. **安全性**：类名、文件路径、URL、数据库连接串、用户名密码等大量使用 `String` 作参数，如果可变，可能在校验之后被篡改（例如类加载、权限校验）。
+
+### Q2：String 类为什么要设计成 final？【中频】
+
+- 防止子类覆写方法破坏不可变性（例如子类提供修改内容的方法），从而保证 Q1 中常量池、hash 缓存、线程安全、安全性等前提成立；
+- `String` 被 JVM 和核心类库大量依赖（类加载、反射、安全管理），不允许被继承也避免了被恶意子类替换。
+
+### Q3：JDK 9 中 String 的底层为什么从 `char[]` 改成了 `byte[]`？【中频】
+
+- 依据 **JEP 254：Compact Strings**（JDK 9）。JDK 8 及以前：`private final char value[]`，每个字符固定 2 字节（UTF-16）；JDK 9 起：`private final byte[] value` + `private final byte coder`。
+- `coder` 表示编码：`LATIN1`（0）时每个字符占 1 字节，`UTF16`（1）时每个字符占 2 字节。字符串只要全部是 Latin-1 字符（大部分英文、数字场景），就用 1 字节存储。
+- 好处：大多数应用堆中 `String` 占比很高，且多数只含 Latin-1 字符，可以**节省近一半内存**、减少 GC 压力。
+- 可以用 `-XX:-CompactStrings` 关闭该特性。`StringBuilder`、`StringBuffer`（父类 `AbstractStringBuilder`）在 JDK 9 中也同步改为 `byte[]`。
+
+### Q4：字符串常量池在 JVM 的哪个区域？各版本有什么变化？【高频】
+
+| JDK 版本 | 字符串常量池（StringTable）位置 | 说明 |
+| --- | --- | --- |
+| JDK 6 及以前 | 方法区的实现——**永久代**（PermGen） | 永久代空间小、GC 回收效率低，大量 `intern` 易导致 `OutOfMemoryError: PermGen space` |
+| JDK 7 | 移到**堆**（Java Heap） | 可以随普通对象一起被 GC 回收 |
+| JDK 8 及以后 | 仍在**堆**中 | 永久代被移除，方法区改由**元空间**（Metaspace，本地内存）实现，但字符串常量池**没有**进元空间 |
+
+> 注意区分：**class 文件常量池**（编译期，存字面量和符号引用）、**运行时常量池**（类加载后放入方法区）、**字符串常量池**（全局的 StringTable，存字符串对象引用）。上文 2.3 中的“常量池”指的是字符串常量池。
+
+### Q5：`String s = new String("abc");` 创建了几个对象？【高频】
+
+- **1 个或 2 个**（不计 `value` 数组）：
+  - 若字符串常量池中**还没有** `"abc"`：字面量 `"abc"` 会在池中创建一个字符串对象（由 `ldc` 指令解析时创建），再加上 `new` 在堆中创建的 1 个对象，共 **2 个**；
+  - 若池中**已有** `"abc"`：只在堆中 `new` 1 个对象。
+- 堆中的这个对象与池中的对象 `equals` 相等，但 `==` 不相等（内存图见上文 2.3）。
+- 延伸：`String s = "a" + "b";` 只创建 1 个（编译期常量折叠为 `"ab"`）；`String s = new String("a") + new String("b");` 最多会创建 `"a"`、`"b"` 两个池对象 + 两个堆 `String` + 一个 `StringBuilder` + 最终 `toString()` 生成的堆对象 `"ab"`（注意此时 `"ab"` **不会**进入常量池）。
+
+### Q6：`intern()` 在 JDK 6 和 JDK 7+ 中有什么区别？【高频】
+
+| | 池中已存在相等字符串 | 池中不存在 |
+| --- | --- | --- |
+| JDK 6 | 返回池中对象的引用 | 把该字符串**复制一份**放入永久代的常量池，返回**副本**的引用 |
+| JDK 7+ | 返回池中对象的引用 | 不再复制，而是把**堆中该对象的引用**记录到常量池，返回的就是**堆中这个对象**本身 |
+
+经典题：
+
+```java
+String s1 = new String("a") + new String("b"); // 堆中 "ab"，池中没有 "ab"
+String s2 = s1.intern();
+String s3 = "ab";
+System.out.println(s1 == s3);   // JDK 6：false（池中是副本）；JDK 7+：true（池中记录的就是 s1）
+System.out.println(s2 == s3);   // 都是 true
+
+String s4 = new String("cd");   // 字面量 "cd" 已在池中
+s4.intern();                    // 池中已有，直接返回池中引用，对 s4 无影响
+System.out.println(s4 == "cd"); // false（任何版本）
+```
+
+### Q7：字符串 `+` 拼接的底层原理是什么？【高频】
+
+- **全是编译期常量**（字面量、`final` 修饰且用常量初始化的变量）：`javac` 在编译期直接折叠，结果指向常量池。
+- **有变量参与**（详见上文 2.5）：
+  - JDK 5 ~ JDK 8：编译为 `new StringBuilder().append(a).append(b).toString()`，结果是堆中的新对象；
+  - JDK 9+：依据 **JEP 280**，编译为 `invokedynamic` 指令，由 `StringConcatFactory.makeConcatWithConstants` 在运行时生成拼接策略，便于 JVM 后续优化，而无需重新编译代码；结果同样是堆中新对象。
+- **循环中不要用 `+` 拼接**：每轮循环都会产生新的 `StringBuilder` / 临时 `String`，应在循环外创建一个 `StringBuilder` 反复 `append`。
+
+```java
+final String a = "hello";      // 编译期常量
+String b = "hello";
+System.out.println((a + "java") == "hellojava"); // true：常量折叠
+System.out.println((b + "java") == "hellojava"); // false：运行期拼接，堆中新对象
+```
+
+### Q8：String、StringBuilder、StringBuffer 的区别？【高频】
+
+| | `String` | `StringBuffer` | `StringBuilder` |
+| --- | --- | --- | --- |
+| 可变性 | 不可变 | 可变 | 可变 |
+| 线程安全 | 安全（不可变） | 安全（方法用 `synchronized` 修饰） | 不安全 |
+| 性能 | 修改时产生新对象，最低 | 有同步开销，中等 | 最高 |
+| 版本 | 1.0 | 1.0 | 1.5 |
+| 适用场景 | 少量修改、作常量/key | 多线程下大量修改 | 单线程下大量修改（最常用） |
+
+- 后两者都继承 `AbstractStringBuilder`，默认容量 16，扩容规则为 `原容量 * 2 + 2`（不够时直接用所需长度）。
+- 使用时预估长度、通过构造器指定初始容量，可以减少扩容次数。更多细节见上文 3.2、4.2、4.3。
+
+### Q9：`==` 和 `equals()` 的区别？为什么重写 equals 必须重写 hashCode？【高频】
+
+- `==`：基本类型比较**值**；引用类型比较**地址**（是否同一对象）。
+- `equals()`：`Object` 中的默认实现就是 `==`；`String`、包装类、`Date` 等重写后比较**内容**。`String.equals` 先比地址，再比类型、长度和逐个字符。
+- `hashCode` 约定：`equals` 相等的两个对象，`hashCode` 必须相等；反之不要求。如果只重写 `equals` 不重写 `hashCode`，两个“相等”的对象在 `HashMap`/`HashSet` 中会落到不同桶，导致去重和查找失效（第 14 章 8.6 有演示）。
+
+### Q10：String 的 hashCode 是怎么计算的？为什么用 31？【中频】
+
+```java
+// s[0]*31^(n-1) + s[1]*31^(n-2) + ... + s[n-1]
+int h = 0;
+for (char c : value) h = 31 * h + c;
+```
+
+- 为什么选 31：
+  1. 31 是**奇素数**，用它做乘数哈希分布较均匀、冲突较少（若是偶数，乘法溢出时相当于左移，会丢失信息）；
+  2. `31 * i == (i << 5) - i`，可以被 JIT 优化成移位和减法，计算快；
+  3. 大小适中，不会让结果过快溢出成很多重复值。
+- 计算结果会缓存在 `hash` 字段中（不可变的好处之一），之后直接返回。
+
+### （二）包装类
+
+### Q11：自动装箱和拆箱的原理是什么？有哪些坑？【高频】
+
+- 原理（JDK 5+，详见上文 1.2）：装箱编译为 `Integer.valueOf(int)`，拆箱编译为 `intValue()` 等 `xxxValue()` 方法。
+- 坑 1：**拆箱 `null` 抛 `NullPointerException`**。
+
+```java
+Integer count = map.get("key");   // key 不存在时返回 null
+int c = count;                    // NPE：实际调用 count.intValue()
+
+// 三元运算符：一边是基本类型时，另一边会被拆箱
+Integer x = flag ? map.get("k") : 0;   // map.get 返回 null 时 NPE
+```
+
+- 坑 2：`==` 比较两个包装类比较的是地址，受缓存影响（见 Q12）。
+- 坑 3：循环中频繁装箱（如 `Long sum` 累加）会创建大量对象，影响性能，应使用基本类型。
+- 坑 4：三元运算符的类型提升（上文 1.3）。
+- 规范建议：POJO 属性用包装类型（可以表达“无值” `null`），局部变量用基本类型。
+
+### Q12：Integer 缓存池是什么？范围可以调整吗？【高频】
+
+- `Integer.valueOf` 对 **-128 ~ 127** 返回 `IntegerCache` 中预先创建好的同一对象，超出范围才 `new`（源码和判断题见上文 1.6）。
+- **上限可调，下限固定**：通过 JVM 参数 `-XX:AutoBoxCacheMax=<size>` 或系统属性 `-Djava.lang.Integer.IntegerCache.high=<size>` 调大上限；下限始终是 -128。
+- 只有 `Integer` 的缓存上限可配置，其他包装类不可配置。
+- `new Integer(...)` 从 JDK 9 起被标记为 `@Deprecated`，应使用 `Integer.valueOf(...)`。
+
+### Q13：各包装类的缓存范围分别是多少？【中频】
+
+| 包装类 | 缓存范围 | 说明 |
+| --- | --- | --- |
+| `Byte` | -128 ~ 127 | 全部取值都缓存 |
+| `Short` | -128 ~ 127 | |
+| `Integer` | -128 ~ 127 | 上限可通过 JVM 参数调大 |
+| `Long` | -128 ~ 127 | |
+| `Character` | 0 ~ 127 | ASCII 范围 |
+| `Boolean` | `TRUE` / `FALSE` | 两个静态常量 |
+| `Float` / `Double` | **无缓存** | 区间内的小数有无穷多个，无法缓存；`valueOf` 每次都 `new` |
+
+### Q14：包装类之间如何比较值？【高频】
+
+- **一律用 `equals()`**，不要用 `==`（阿里巴巴 Java 开发手册的强制规约）：-128 ~ 127 内 `==` 恰好为 `true`，超出范围就是 `false`，极易埋下线上 bug。
+- `equals` 会先判断类型：
+
+```java
+Long a = 127L;
+System.out.println(a.equals(127));   // false：127 装箱为 Integer，类型不同
+System.out.println(a.equals(127L));  // true
+System.out.println(a == 127);        // true：有基本类型参与，拆箱比较值
+```
+
+- 也可以先拆箱再比较：`a.longValue() == b.longValue()`，或用 `Objects.equals(a, b)`（可以处理 `null`）。
+
+### （三）数值计算：BigDecimal、浮点数、Math
+
+### Q15：为什么 `0.1 + 0.2 != 0.3`？金额计算应该用什么？【高频】
+
+- `float`/`double` 遵循 **IEEE 754** 二进制浮点数标准，`0.1` 这样的十进制小数在二进制下是无限循环小数，只能近似存储，计算会产生误差：`0.1 + 0.2` 结果为 `0.30000000000000004`。
+- 浮点数比较不要用 `==`，应判断差值小于一个阈值：`Math.abs(a - b) < 1e-6`；或转成 `BigDecimal` 用 `compareTo`。
+- **金额等精确计算用 `BigDecimal`**（或者用 `long` 以“分”为单位存储）。
+
+### Q16：为什么要用字符串构造 BigDecimal，而不是 `new BigDecimal(double)`？【高频】
+
+```java
+System.out.println(new BigDecimal(0.1));
+// 0.1000000000000000055511151231257827021181583404541015625（double 本身就不精确）
+System.out.println(new BigDecimal("0.1"));   // 0.1
+System.out.println(BigDecimal.valueOf(0.1)); // 0.1：内部用 Double.toString(0.1) 转为字符串再构造
+```
+
+- `new BigDecimal(double)` 会把 double 的**精确二进制值**原样转换过来，误差被保留；
+- 推荐 `new BigDecimal("0.1")` 或 `BigDecimal.valueOf(double)`。
+- 其他注意点：`divide` 除不尽且未指定舍入模式时抛 `ArithmeticException`（上文 8.3）；`BigDecimal` 不可变，`add` 等方法返回新对象，必须接收返回值。
+
+### Q17：BigDecimal 的 `equals` 和 `compareTo` 有什么区别？【高频】
+
+- `equals` 同时比较**数值和精度（scale）**；`compareTo` 只比较**数值**。
+
+```java
+BigDecimal a = new BigDecimal("1.0");
+BigDecimal b = new BigDecimal("1.00");
+System.out.println(a.equals(b));         // false：scale 分别为 1 和 2
+System.out.println(a.compareTo(b) == 0); // true
+```
+
+- 比较大小、判断相等一律用 `compareTo`。
+- 坑：`HashSet<BigDecimal>` 基于 `equals`/`hashCode`，`1.0` 和 `1.00` 会被当作两个元素；`TreeSet` 基于 `compareTo`，只保留一个。必要时用 `stripTrailingZeros()` 统一精度。
+
+### Q18：`Math.round(-1.5)` 等于多少？【中频】
+
+- `Math.round(x)` 的语义是“**加 0.5 后向下取整**”，即 `Math.floor(x + 0.5)`：
+  - `Math.round(1.5)` = 2，`Math.round(-1.5)` = **-1**，`Math.round(-1.6)` = -2，`Math.round(-2.5)` = -2。
+- 对比：`Math.ceil` 向上取整、`Math.floor` 向下取整，返回 `double`；`Math.rint` 取最接近的整数，`.5` 时取偶数（`rint(2.5)` = 2.0）；`round` 返回 `long`（参数为 `float` 时返回 `int`）。
+
+### （四）日期时间
+
+### Q19：SimpleDateFormat 为什么线程不安全？如何解决？【高频】
+
+- 原因：`SimpleDateFormat` 继承自 `DateFormat`，`DateFormat` 中有一个成员变量 `protected Calendar calendar`。`format()` 会先调用 `calendar.setTime(date)` 再读取各字段，`parse()` 也会先清空再设置 `calendar`。多个线程共享同一个 `SimpleDateFormat`（例如定义成 `static`）时，会互相覆盖 `calendar` 的状态，导致格式化结果错乱、解析出错误日期甚至抛异常。
+- 解决方案：
+  1. 每次使用时在方法内 `new` 一个局部变量（简单但创建开销大）；
+  2. 对共享实例加 `synchronized`（并发高时有性能瓶颈）；
+  3. 使用 `ThreadLocal<SimpleDateFormat>`，每个线程一个实例；
+  4. **推荐**：JDK 8+ 使用 `DateTimeFormatter`，它是不可变、线程安全的，可以定义为 `static final` 共享。
+
+### Q20：JDK 8 的 java.time 相比 Date/Calendar 有哪些优点？【中频】
+
+- **不可变、线程安全**：`LocalDate`、`LocalDateTime`、`DateTimeFormatter` 等都是不可变类，`plusDays` 等方法返回新对象；
+- **设计清晰、职责分离**：`LocalDate`（日期）、`LocalTime`（时间）、`LocalDateTime`（日期时间，无时区）、`ZonedDateTime`（带时区）、`Instant`（时间戳）、`Duration`（基于时间的间隔）、`Period`（基于日期的间隔）；
+- **API 合理**：月份就是 1 ~ 12（`Calendar` 月份从 0 开始），年份不用偏移 1900；链式调用，`plus`/`minus`/`with`/`isBefore` 等语义明确；
+- **完善的时区支持**（`ZoneId`）；
+- 源自 JSR 310，借鉴了 Joda-Time。三代日期类对比见上文 9.3、9.6。
+
+### （五）Arrays 工具类
+
+### Q21：`Arrays.asList()` 有哪些坑？【高频】
+
+1. **返回的不是 `java.util.ArrayList`**，而是 `Arrays` 的内部类 `Arrays$ArrayList`，长度固定，`add`/`remove`/`clear` 抛 `UnsupportedOperationException`（上文 6.1）；
+2. **与原数组共享存储**：`set` 修改列表会改到原数组，修改原数组也会反映到列表；
+3. **不能直接传基本类型数组**：泛型不支持基本类型，`int[]` 会被当作一个整体元素。
+
+```java
+int[] arr = {1, 2, 3};
+List<int[]> list = Arrays.asList(arr);  // size() == 1，元素是整个数组
+Integer[] arr2 = {1, 2, 3};
+List<Integer> list2 = Arrays.asList(arr2); // size() == 3
+```
+
+- 正确做法：需要可变列表时 `new ArrayList<>(Arrays.asList(...))`；基本类型数组用 `Arrays.stream(arr).boxed().collect(Collectors.toList())`；JDK 9+ 需要不可变列表可用 `List.of(...)`。
+
+### Q22：`Arrays.sort()` 底层用的是什么排序算法？【中频】
+
+| 排序对象 | JDK 7+ 使用的算法 | 稳定性 |
+| --- | --- | --- |
+| 基本类型数组（`int[]`、`double[]` 等） | **双轴快速排序**（`DualPivotQuicksort`），小数组时退化为插入排序 | 不稳定（基本类型无所谓稳定性） |
+| 对象数组 / 带 `Comparator` 的排序 | **TimSort**（归并排序 + 二分插入排序的混合，利用数据中已有的有序片段） | **稳定** |
+
+- JDK 6 及以前：基本类型用经典快速排序，对象用归并排序；JDK 7 起对象排序可通过 `-Djava.util.Arrays.useLegacyMergeSort=true` 切回旧的归并排序。
+- 为什么对象用稳定排序：对象可能按多个字段先后排序，稳定性可以保持前一次排序的相对顺序；基本类型值相同就无法区分，不需要稳定。
+- 坑：TimSort 会检查比较器是否满足约定，自定义 `compare` 不满足自反性/传递性/对称性时（例如写成 `return o1 > o2 ? 1 : -1;` 从不返回 0），可能抛出 `IllegalArgumentException: Comparison method violates its general contract!`。`Collections.sort`/`List.sort` 底层同样调用 `Arrays.sort`。
+
+---
+
 ## 本章重点回顾
 
 - [ ] 8 种包装类及继承关系；JDK 5 后自动装箱底层是 `valueOf()`，自动拆箱底层是 `xxxValue()`。

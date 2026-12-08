@@ -566,6 +566,149 @@ if (hero != null && hero.isLive) {
 
 ---
 
+## 面试重点
+
+> 本章是多线程在项目中的落地，面试中如果写了“坦克大战”这类项目，面试官往往会顺着项目追问**线程模型设计、共享集合的并发安全、线程退出、碰撞检测**等问题。第 17 章的基础题（线程状态、`synchronized`、`volatile` 等）见第 17 章“面试重点”，这里只整理和本项目直接相关的题目。标注：【高频】常问；【中频】追问或了解。
+
+### 一、游戏的线程模型设计
+
+### Q1：项目中每颗子弹、每个敌人都是一个线程，这样设计有什么问题？怎么改进？【高频】
+
+问题：
+
+1. **线程是昂贵资源**：每个平台线程对应一个操作系统线程，默认要分配线程栈（64 位 HotSpot 通常为 1MB 虚拟内存），创建/销毁和上下文切换都有开销。子弹数量一多（比如连发、敌人很多），线程数会暴涨。
+2. **线程安全问题严重**：EDT（键盘事件）、面板线程、N 个子弹线程、敌人线程同时读写 `enemyTanks`、`bombs`、坐标等共享数据，要么加锁带来复杂度，要么出现并发 bug（见 Q3、Q4）。
+3. **时序不可控**：各线程 `sleep` 的节奏互相独立，子弹移动、碰撞检测、绘制不在同一“帧”里完成，可能出现子弹已经穿过坦克才被检测到、画面显示的是“半更新”状态等问题。
+4. **线程生命周期难管理**：每个线程何时结束都要单独考虑，一不小心就出现线程泄漏（见 Q6）。
+
+改进方案：
+
+| 方案 | 说明 |
+| --- | --- |
+| **单线程游戏主循环（推荐）** | 只用一个游戏线程，每一帧按顺序做：处理输入 → 更新所有对象（遍历子弹、坦克移动）→ 碰撞检测 → `repaint()`。子弹、坦克退化为普通对象，提供 `update()` 方法，**没有了并发问题**，这也是主流游戏引擎的做法 |
+| 定时器 | `javax.swing.Timer`：回调在 EDT 上执行，更新数据和绘制在同一线程，天然无并发问题（回调必须很快）；或 `ScheduledExecutorService.scheduleAtFixedRate` 驱动逻辑帧 |
+| 线程池 | 若确实需要并发任务，用固定大小的线程池执行，避免无限制创建线程 |
+| 虚拟线程（JDK 21+） | 创建成本很低，可以“每个任务一个线程”，但**共享数据的线程安全问题依然存在** |
+
+课程中“一切会动的东西都是线程”（详见上文第一节）是为了练习多线程，作为学习项目没问题，面试时能说出它的问题和改进方向是加分项。
+
+### Q2：用 `Thread.sleep()` 控制帧率有什么缺点？更好的做法是什么？【中频】
+
+- 缺点：
+  1. **没有扣除每帧的耗时**：`sleep(100)` 加上碰撞检测和绘制的时间，实际帧间隔 > 100ms，且随负载波动；
+  2. **`sleep` 精度依赖操作系统**的定时器和调度，只能保证“至少”睡这么久，醒来后还要等待 CPU 调度；
+  3. 游戏逻辑速度与帧率绑定：机器慢、掉帧时，坦克和子弹也跟着变慢。
+- 更好的做法：
+  - 用 `System.nanoTime()` 计算每帧实际耗时，`sleep(目标间隔 - 已耗时)`；
+  - 基于**时间增量（delta time）**更新位置：`x += speed * deltaSeconds`，速度与帧率无关；
+  - **固定时间步长**：逻辑更新以固定频率执行，渲染尽可能快，落后时多执行几次逻辑更新追赶；
+  - 使用 `scheduleAtFixedRate`（按固定频率调度）而不是 `scheduleWithFixedDelay`（上次结束后再延迟）。
+- 追问 `java.util.Timer` vs `ScheduledThreadPoolExecutor`：`Timer` 只有**一个**后台线程，某个任务抛出未捕获异常会导致整个 `Timer` 终止、后续任务都不再执行，且基于系统绝对时间；推荐使用 `ScheduledThreadPoolExecutor`。
+
+### 二、共享集合的并发问题
+
+### Q3：项目中用 `Vector` 存储敌人坦克和子弹，`Vector` 就一定线程安全吗？【高频】
+
+- `Vector` 的方法都用 `synchronized` 修饰，能保证**单个方法调用**是线程安全的。
+- 但**复合操作不是原子的**，仍然线程不安全，例如：
+  - `for (int i = 0; i < v.size(); i++) v.get(i)`：`size()` 后另一个线程删除了元素，`get(i)` 可能抛 `ArrayIndexOutOfBoundsException`；
+  - “先检查后执行”：`if (!v.contains(x)) v.add(x)`；
+  - 用迭代器 / 增强 for 遍历时，另一个线程修改了集合 → `ConcurrentModificationException`（`Vector` 的 `iterator()` 也是 fail-fast 的；只有老的 `elements()` 返回的 `Enumeration` 不是 fail-fast）。
+- 解决：复合操作外层再加锁 `synchronized (v) { ... }`（锁对象必须是 `v` 本身，与 `Vector` 内部方法用同一把锁）；或使用并发集合；或从设计上避免多线程共享（Q1 的单线程主循环）。
+- `Vector` 性能较差（所有操作串行），已基本不推荐使用；`Collections.synchronizedList(list)` 同理，**遍历时也必须手动在该 list 上同步**。
+- 详见上文第四节第 2、3 条。
+
+### Q4：遍历集合时删除元素为什么会抛 `ConcurrentModificationException`？怎样正确删除？【高频】
+
+- 原理（fail-fast 机制）：`ArrayList`/`Vector` 内部维护修改次数 `modCount`，创建迭代器时记录 `expectedModCount = modCount`；每次 `next()` 时检查两者是否相等，不相等说明遍历期间集合被**迭代器之外**的方式修改过，立即抛出 `ConcurrentModificationException`。
+- **单线程也会触发**：在增强 for 中调用 `list.remove(obj)`。（特例：删除的恰好是倒数第二个元素时，`hasNext()` 返回 `false` 循环直接结束，不会抛异常，但这只是巧合。）
+- fail-fast 只是“尽力检测”，不能作为并发正确性的保证。
+- 正确删除方式：
+
+  ```java
+  // 1. 迭代器自己的 remove（会同步 expectedModCount）
+  Iterator<Bomb> it = bombs.iterator();
+  while (it.hasNext()) {
+      if (it.next().life == 0) it.remove();
+  }
+  // 2. JDK 8 起：removeIf
+  bombs.removeIf(b -> b.life == 0);
+  // 3. 普通 for 循环倒序遍历删除（正序删除会跳过下一个元素，见上文第四节第 3 条）
+  for (int i = bombs.size() - 1; i >= 0; i--) {
+      if (bombs.get(i).life == 0) bombs.remove(i);
+  }
+  ```
+
+- 多线程环境下以上做法仍需加锁，或换用并发集合（Q5）。
+
+### Q5：`CopyOnWriteArrayList` 的原理是什么？适合用在这个项目中吗？【高频】
+
+- 原理：**写时复制**。读操作不加锁，直接读当前数组；写操作（`add/remove/set`）加锁（JDK 8 用 `ReentrantLock`，JDK 9 起改为 `synchronized`），**复制一份新数组**，在新数组上修改，再把 `volatile` 修饰的数组引用指向新数组。
+- 迭代器遍历的是创建迭代器那一刻的**快照**，所以遍历时其他线程增删**不会抛 `ConcurrentModificationException`**，但也看不到最新修改（**弱一致性**）；迭代器不支持 `remove()`（抛 `UnsupportedOperationException`）。
+- 优缺点：读性能高、无锁遍历；但每次写都复制整个数组，**写多时内存和 CPU 开销大**，也不适合要求实时一致的场景。
+- 适用场景：**读多写少**，如监听器列表、配置、黑白名单。
+- 对本项目：绘制和碰撞检测（读）每 100ms 遍历一次，子弹、炸弹的增删（写）也比较频繁，但集合元素很少，用 `CopyOnWriteArrayList` 替换 `Vector` 可以解决遍历时并发修改的问题，是可接受的折中；更根本的方案仍是 Q1 的单线程主循环。
+- 其他并发容器：`ConcurrentHashMap`（JDK 8 起 CAS + `synchronized` 锁桶头节点）、`ConcurrentLinkedQueue`（无锁队列）、`BlockingQueue`（生产者-消费者）。
+
+### 三、线程的结束与异常
+
+### Q6：项目中的线程是如何结束的？线程不结束会有什么后果？【中频】
+
+- 线程结束 = `run()` 方法执行完毕（正常返回或抛出未捕获异常）。项目中通过**标志位**通知线程退出：子弹越界或 `isLive == false` 时 `break`；敌人坦克 `isLive == false` 时退出循环（详见上文第三节 3.3、3.5）。
+- 线程结束后，操作系统线程资源被释放，`Thread` 对象若没有被引用就会被 GC 回收；结束的线程**不能再次 `start()`**。
+- 不结束的后果：
+  - **线程泄漏**：例如 0.3 版连续按 J 时旧子弹的引用被覆盖，但旧线程仍在跑直到越界（上文第二节 2.4 第 4 条）；`EnemyTank` 中重复定义 `isLive` 导致被击中的坦克线程永远不退出（Q9）。线程越积越多，占用内存和 CPU。
+  - **非守护线程会阻止 JVM 退出**：面板线程是 `while (true)` 死循环，项目能退出是因为关闭窗口时 `EXIT_ON_CLOSE` / `System.exit(0)` 强制终止了 JVM。若不想依赖 `System.exit`，可把这类后台线程设为守护线程。
+- 标志位应加 `volatile`：`isLive` 被面板线程修改、被子弹线程读取，属于跨线程通信，严格来说需要 `volatile` 保证可见性（项目中循环里有 `sleep`，实践中通常能读到新值，但 JMM 并不保证）。
+
+### Q7：子线程的 `run()` 中抛出异常会怎样？为什么 `run()` 里的 `sleep` 必须 try-catch？【中频】
+
+- `Runnable.run()` 的签名没有 `throws` 子句，重写方法**不能抛出比父类更多的受检异常**，所以 `Thread.sleep()` 抛出的受检异常 `InterruptedException` 只能在 `run()` 内部 try-catch（上文第四节第 5 条）。需要抛受检异常时可以改用 `Callable`。
+- `run()` 中抛出**未捕获的运行时异常**（如 `NullPointerException`）：**只有该线程终止**，其他线程（包括 `main`）不受影响，默认把堆栈打印到 `System.err`。所以游戏中某颗子弹线程出异常，表现为子弹“定住”或消失，而游戏照常运行，问题容易被忽略。
+- 主线程无法用 try-catch 捕获子线程的异常，可以通过 `t.setUncaughtExceptionHandler(...)` 或 `Thread.setDefaultUncaughtExceptionHandler(...)` 统一处理（记录日志）。
+- 线程池中：`execute` 提交的任务抛异常，工作线程终止并由线程池补充新线程，异常会交给 `UncaughtExceptionHandler`；`submit` 提交的任务异常被封装进 `Future`，**不调用 `get()` 就看不到**。
+
+### 四、碰撞检测与 OOP 细节
+
+### Q8：项目中的碰撞（命中）检测是怎么实现的？还有哪些常见方法？【中频】
+
+- 项目做法：**点与矩形**的包含判断——子弹看作一个点，坦克根据方向看作 40×60 或 60×40 的矩形，点落在矩形内即命中（详见上文第三节 3.3）。
+- 更通用的是 **AABB（轴对齐包围盒）矩形相交检测**：两个与坐标轴平行的矩形，当且仅当在 x 轴和 y 轴上的投影**都重叠**时相交：
+
+  ```java
+  boolean intersects(int x1, int y1, int w1, int h1, int x2, int y2, int w2, int h2) {
+      return x1 < x2 + w2 && x1 + w1 > x2
+          && y1 < y2 + h2 && y1 + h1 > y2;
+  }
+  ```
+
+  JDK 已提供现成实现：`java.awt.Rectangle` 的 `intersects(Rectangle r)`（矩形相交）、`contains(int x, int y)`（点在矩形内），可以给 `Tank` 增加 `getBounds()` 方法返回 `Rectangle`，代码比手写 `switch` 简洁。
+- 其他方法：圆形检测（圆心距离 < 半径之和，比较平方避免开方）、像素级检测（精确但开销大）、分离轴定理 SAT（旋转多边形）。
+- 常见问题与优化：
+  - **隧穿（tunneling）**：子弹单帧移动距离大于目标厚度时，可能一帧在前、一帧在后而从未“重叠”，可用射线/线段检测或减小步长解决；
+  - **性能**：两两检测是 O(n²)，对象多时先做“粗检测”（网格划分、四叉树）筛选候选对象，再做精确检测。
+
+### Q9：项目中子类 `EnemyTank` 又声明了一个 `isLive`，导致了什么 bug？原理是什么？【高频】
+
+- 现象：被击中的敌人坦克，在 `hitTank(Shot s, Tank enemyTank)` 中执行 `enemyTank.isLive = false`，但敌人坦克的线程并没有退出，0.4 版中击中朝左/右的敌人时坦克甚至仍被画出来（详见上文第三节 3.3 注意点 3、3.5 注意点 3）。
+- 原理：**属性没有多态，方法才有多态**。
+  - 子类声明与父类同名的属性，会**隐藏（hide）**父类属性，两者是对象中**两个独立的字段**；
+  - **访问属性看编译类型（引用类型）**：`Tank` 类型的引用访问的是 `Tank.isLive`，`EnemyTank` 类型引用（或子类内部直接写 `isLive`）访问的是 `EnemyTank.isLive`；
+  - **调用实例方法看运行类型**（动态绑定）。
+- 修正：删除子类中重复的属性，统一使用父类继承下来的 `isLive`；更好的做法是把属性设为 `private`，通过 `isLive()`/`setLive()` 方法访问，方法可以被重写、有多态，就不会出现这种问题。
+- 相关面试题：“重写（override）和隐藏（hide）的区别”——实例方法是重写；静态方法和属性只能被隐藏，不参与多态。
+
+```java
+class Tank { boolean isLive = true; }
+class EnemyTank extends Tank { boolean isLive = true; }   // 隐藏父类属性
+
+Tank t = new EnemyTank();
+t.isLive = false;                          // 改的是 Tank.isLive
+System.out.println(((EnemyTank) t).isLive); // true，子类字段没变
+```
+
+---
+
 ## 本章重点回顾
 
 - [ ] 设计思想：会动的对象（子弹、敌人坦克、面板刷新）都做成线程；线程改数据，面板线程定时 `repaint()`，`paint` 按数据绘制。

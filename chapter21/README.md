@@ -22,6 +22,7 @@
 12. [netstat 与客户端随机端口](#12-netstat-与客户端随机端口)
 13. [UDP 网络编程](#13-udp-网络编程)
 14. [本章作业](#14-本章作业)
+- [面试重点](#面试重点)
 15. [本章重点回顾](#15-本章重点回顾)
 
 ---
@@ -642,6 +643,347 @@ socket.close();
 6. 关闭资源。
 
 注意：同第 11 节，`bos.write(bytes)` 后最好先 `bos.flush()` 再 `shutdownOutput()`。
+
+---
+
+## 面试重点
+
+> 本节按主题汇总网络相关的常见面试题，范围不局限于本章源码，补充了 TCP 细节、HTTP、IO 多路复用、Netty 等面试常考内容。【高频】表示几乎必问，【中频】表示经常出现或作为追问。
+
+### 一、网络模型与基础
+
+### Q1：OSI 七层模型和 TCP/IP 四层模型分别是什么？各层有哪些协议？【高频】
+
+| OSI 七层 | TCP/IP 四层 | 作用 | 典型协议/设备 |
+| --- | --- | --- | --- |
+| 应用层 | 应用层 | 为应用程序提供网络服务 | HTTP、HTTPS、FTP、SMTP、POP3、DNS、Telnet、SSH |
+| 表示层 | 应用层 | 数据格式转换、加密、压缩 | TLS/SSL（通常这样归类，实际处于传输层与应用层之间）、JPEG、ASCII |
+| 会话层 | 应用层 | 建立、管理、终止会话 | RPC、NetBIOS |
+| 传输层 | 传输层 | 端到端（进程到进程）通信，用**端口**区分进程 | TCP、UDP |
+| 网络层 | 网络层 | 路由选择、按 **IP 地址**寻址 | IP、ICMP（`ping`）、IGMP；路由器；ARP 通常也放在这里讲（严格说位于网络层与链路层之间） |
+| 数据链路层 | 网络接口层 | 按 **MAC 地址**在相邻节点间传输帧 | Ethernet、PPP；交换机 |
+| 物理层 | 网络接口层 | 传输比特流 | 网线、光纤、集线器 |
+
+- 也有"五层模型"的说法（把网络接口层拆成数据链路层 + 物理层），教学中常用。
+- 数据发送时自上而下逐层**封装**加头部，接收时自下而上**解封装**（详见上文第 4 节）。
+
+### Q2：端口号的范围和分类？怎么查看端口占用？【中频】
+
+1. 端口是 16 位无符号整数，范围 **0~65535**，用于标识主机上的进程（详见上文第 3 节）。
+2. 按 IANA 划分：
+   - **0~1023**：知名端口（HTTP 80、HTTPS 443、SSH 22、FTP 21、DNS 53、SMTP 25），Linux 上绑定这些端口通常需要 root 权限；
+   - **1024~49151**：注册端口（MySQL 3306、Redis 6379、Tomcat 8080 等常用）；
+   - **49152~65535**：动态/私有端口，常作为客户端临时端口。Linux 实际的临时端口范围由 `net.ipv4.ip_local_port_range` 决定，默认 32768~60999。
+3. TCP 和 UDP 的端口相互独立，同一个端口号可以分别被一个 TCP 程序和一个 UDP 程序占用。
+4. 查看命令（详见上文第 12 节）：
+   - Windows：`netstat -ano | findstr 8080` 找到 PID，再 `taskkill /PID xxx /F`；
+   - Linux：`netstat -anp | grep 8080` 或更现代的 `ss -lntp`；
+   - macOS/Linux：`lsof -i :8080`。
+
+### 二、TCP 与 UDP
+
+### Q3：TCP 和 UDP 的区别？【高频】
+
+| 对比 | TCP | UDP |
+| --- | --- | --- |
+| 连接 | 面向连接（三次握手建立、四次挥手释放） | 无连接 |
+| 可靠性 | 可靠：确认、重传、排序、去重、校验 | 不可靠：只有校验和，丢包、乱序不处理 |
+| 传输方式 | **面向字节流**，无消息边界（因此有粘包问题） | **面向报文**，保留消息边界 |
+| 流量/拥塞控制 | 有 | 无 |
+| 通信方式 | 只支持一对一 | 支持一对一、一对多、多对多（广播、组播） |
+| 首部开销 | 20~60 字节 | 固定 8 字节 |
+| 速度 | 较慢 | 较快，实时性好 |
+| 应用 | HTTP/1.1、HTTP/2、FTP、SMTP、SSH、MySQL 协议 | DNS 查询、DHCP、音视频通话、直播、游戏、QUIC（HTTP/3） |
+
+在本章表格（详见上文第 5 节）的基础上，面试中最好补充"字节流 vs 报文"和"首部开销"两点。
+
+### Q4：说一下 TCP 三次握手的过程。为什么是三次，不是两次或四次？【高频】
+
+过程（假设客户端初始序列号为 x，服务端为 y）：
+
+```
+客户端 (CLOSED → SYN_SENT → ESTABLISHED)          服务端 (LISTEN → SYN_RCVD → ESTABLISHED)
+  │ ── SYN=1, seq=x ──────────────────────────>  │   第一次：客户端请求建立连接
+  │ <── SYN=1, ACK=1, seq=y, ack=x+1 ──────────  │   第二次：服务端同意并确认
+  │ ── ACK=1, seq=x+1, ack=y+1 ───────────────>  │   第三次：客户端确认，第三次可以携带数据
+```
+
+为什么是三次：
+
+1. **防止历史连接（已失效的连接请求）被建立**：这是 RFC 793 给出的主要原因。如果客户端早先发出的一个旧 SYN 在网络中滞留后到达服务端，若只有两次握手，服务端回复后就直接建立连接、分配资源，造成浪费甚至错误。三次握手时，客户端收到不符合预期的 SYN+ACK 会回 RST 终止。
+2. **同步双方的初始序列号（ISN）**：双方都需要发送自己的 ISN 并得到对方确认，SYN 和 ACK 一来一回至少三次。
+3. **确认双方收发能力都正常**：第一次服务端知道"客户端能发"；第二次客户端知道"服务端能收能发"；第三次服务端才知道"客户端能收"。
+4. 不需要四次：服务端的 ACK 和 SYN 可以合并在第二次报文中发送。
+
+追问：第三次握手的 ACK 丢了怎么办？服务端在 SYN_RCVD 状态超时重传 SYN+ACK（Linux 由 `tcp_synack_retries` 控制，默认 5 次），多次失败后关闭连接；客户端此时如果发送数据，数据报文中带有 ACK，服务端收到后同样可以进入 ESTABLISHED。
+
+### Q5：说一下 TCP 四次挥手的过程。为什么是四次？【高频】
+
+```
+主动关闭方（如客户端）                                被动关闭方（如服务端）
+ESTABLISHED                                          ESTABLISHED
+  │ ── FIN=1, seq=u ──────────────────────────────>  │   ①
+FIN_WAIT_1                                           CLOSE_WAIT（被动方可能还有数据要发）
+  │ <── ACK=1, ack=u+1 ───────────────────────────  │   ②
+FIN_WAIT_2                                              ...继续发送剩余数据...
+  │ <── FIN=1, ACK=1, seq=w, ack=u+1 ─────────────  │   ③
+TIME_WAIT                                            LAST_ACK
+  │ ── ACK=1, ack=w+1 ────────────────────────────>  │   ④
+（等待 2MSL）→ CLOSED                                 CLOSED
+```
+
+为什么是四次：
+
+- TCP 是**全双工**的，每个方向都要单独关闭。收到对方的 FIN 只代表"对方不再发送数据"，自己可能还有数据没发完。
+- 所以被动方先回 ACK（②），等应用层处理完、调用 `close()` 后再发 FIN（③），ACK 和 FIN 往往不能合并，就成了四次。
+- 如果被动方没有待发送数据且开启了延迟确认，②③ 可能合并成一个报文，抓包时会看到"三次挥手"。
+- 对应 Java：`socket.shutdownOutput()` 就是只关闭自己的发送方向（发送 FIN），即"半关闭"（详见上文第 9 节）。
+
+### Q6：TIME_WAIT 状态是什么？为什么要等待 2MSL？TIME_WAIT 过多怎么办？【高频】
+
+1. **主动关闭方**在发出最后一个 ACK 后进入 TIME_WAIT，等待 **2MSL**（MSL：Maximum Segment Lifetime，报文最大生存时间）后才进入 CLOSED。Linux 中 TIME_WAIT 的时长固定为 **60 秒**（内核常量 `TCP_TIMEWAIT_LEN`）。
+2. 为什么要等 2MSL：
+   - **保证最后一个 ACK 能到达对方**：如果 ACK 丢失，被动方会重传 FIN，一来一回最长 2MSL，TIME_WAIT 状态下可以重新发送 ACK；如果直接关闭，就只能回 RST，被动方无法正常关闭。
+   - **让本连接的旧报文在网络中全部消失**：避免旧连接中延迟到达的报文被相同四元组的新连接误收。
+3. TIME_WAIT 过多的危害：占用端口和内存。客户端主动发起大量短连接时，可能**耗尽本地临时端口**，导致无法建立新连接。
+4. 解决办法：
+   - 根本上使用**长连接/连接池**（HTTP keep-alive、数据库连接池），减少短连接；
+   - Linux 开启 `net.ipv4.tcp_tw_reuse = 1`（对作为客户端发起的连接生效，需要开启 TCP 时间戳）；扩大 `ip_local_port_range`；
+   - 服务端程序设置 `SO_REUSEADDR`（Java：`serverSocket.setReuseAddress(true)`），允许重启时立即绑定仍处于 TIME_WAIT 的端口；
+   - 注意：曾经常被推荐的 `tcp_tw_recycle` 在 NAT 环境下会导致连接失败，已在 **Linux 4.12 中移除**，不要再用。
+
+### Q7：服务器上出现大量 CLOSE_WAIT 是什么原因？【高频】
+
+1. CLOSE_WAIT 是**被动关闭方**收到 FIN 并回复 ACK 后的状态，要等**本方应用程序调用 `close()`** 发出 FIN 才会离开。
+2. 大量 CLOSE_WAIT 几乎都是**程序 bug**：对方已经关闭，本方却没有关闭 socket。常见情况：
+   - 代码没有在 `finally` / try-with-resources 中关闭 `Socket`、`InputStream`，异常路径上漏关；
+   - 读到 `-1`（对方关闭）后没有处理，继续挂着连接；
+   - 线程阻塞或被耗尽（死锁、慢查询、线程池满），来不及执行关闭逻辑；
+   - HTTP 客户端 / 连接池使用不当，响应体没有消费完或连接没有归还。
+3. 排查：`netstat -anp | grep CLOSE_WAIT` 或 `ss -tanp state close-wait` 找到进程，再用 `jstack` 看线程卡在哪里。
+
+区别记忆：**TIME_WAIT 多看主动关闭方（通常是短连接太多），CLOSE_WAIT 多看被动关闭方（通常是代码没关连接）**。
+
+### Q8：TCP 是如何保证可靠传输的？【高频】
+
+| 机制 | 说明 |
+| --- | --- |
+| 校验和 | 首部和数据的校验和，出错的报文直接丢弃 |
+| 序列号与确认应答 | 每个字节都有序号，接收方用 ACK 告诉发送方"下一个期望收到的序号"，实现**按序交付和去重** |
+| 超时重传 | 发送后启动定时器，超时（RTO，根据 RTT 动态计算）未收到 ACK 就重传 |
+| 快速重传 | 收到 **3 个重复 ACK** 就立即重传，不必等超时；SACK 选项可告知具体缺失哪些段 |
+| 滑动窗口 + 流量控制 | 接收方在 ACK 中通告接收窗口 `rwnd`，发送方发送量不超过它，**防止发送方太快把接收方缓冲区撑爆**；窗口为 0 时发送方定时发送窗口探测报文 |
+| 拥塞控制 | 发送方维护拥塞窗口 `cwnd`，**防止把网络撑爆**：慢启动（指数增长）→ 达到阈值 `ssthresh` 后拥塞避免（线性增长）→ 出现丢包时快重传 + 快恢复（`cwnd` 减半）或超时（`cwnd` 重置为初始值、重新慢启动） |
+| 连接管理 | 三次握手、四次挥手保证双方状态一致 |
+
+发送窗口 = min(`rwnd`, `cwnd`)。流量控制是端到端的（照顾接收方），拥塞控制是全局的（照顾网络）。Linux 现在默认的拥塞控制算法是 CUBIC，Google 还提出了 BBR。
+
+### Q9：什么是 TCP 粘包/拆包？怎么解决？【高频】
+
+1. 原因：TCP 是**面向字节流**的协议，没有消息边界。发送端的 Nagle 算法会合并小包，发送/接收缓冲区会累积数据，大数据又会按 MSS 被拆分，所以接收方一次 `read` 可能读到多条消息粘在一起（粘包），也可能只读到半条（拆包）。
+2. UDP 是面向报文的，每次 `receive` 得到一个完整数据报，**不存在粘包问题**。
+3. 本质上需要在**应用层定义消息边界**：
+   - **固定长度**：每条消息长度固定，不足补齐，简单但浪费空间；
+   - **特殊分隔符**：如换行符，本章字符流案例用 `newLine()` + `readLine()` 就是这种思路（详见上文第 10 节）；
+   - **消息头 + 消息体（长度字段）**：消息头中写明消息体长度，最常用，如自定义 RPC 协议、HTTP 的 `Content-Length`；
+   - 使用成熟协议：HTTP、Protobuf 配合长度前缀等。
+4. Netty 已经提供了现成的解码器：`FixedLengthFrameDecoder`、`LineBasedFrameDecoder`、`DelimiterBasedFrameDecoder`、`LengthFieldBasedFrameDecoder`。
+5. 本章的 `shutdownOutput()` 方式相当于"一个连接只发一条消息"，只适合简单场景。
+
+### Q10：什么是 SYN Flood 攻击？如何防御？【中频】
+
+1. 服务端维护两个队列：**半连接队列（SYN 队列）**，存放收到 SYN、处于 SYN_RCVD 的连接；**全连接队列（accept 队列）**，存放三次握手完成、等待应用 `accept()` 的连接。
+2. SYN Flood：攻击者伪造大量源 IP 发送 SYN 却不回第三次 ACK，服务端的半连接队列被占满并不断重传 SYN+ACK，正常用户的连接请求被丢弃，属于 DoS/DDoS 攻击。
+3. 防御：
+   - 开启 **SYN Cookies**（Linux `net.ipv4.tcp_syncookies = 1`）：半连接队列满时不再保存状态，把连接信息编码进 SYN+ACK 的序列号中，收到合法 ACK 再校验恢复；
+   - 增大半连接队列 `tcp_max_syn_backlog`、减少 `tcp_synack_retries`；
+   - 防火墙、流量清洗、CDN 等网络层防护。
+4. 相关：Java 中 `new ServerSocket(port, backlog)` 的 `backlog` 指定全连接队列长度（默认 50，实际还受系统 `somaxconn` 限制）。应用 `accept()` 太慢导致全连接队列满时，新连接会被丢弃或拒绝。
+
+### Q11：UDP 适用于哪些场景？一个 UDP 数据报最大能发多少数据？【中频】
+
+1. 适用场景：对**实时性**要求高、能容忍少量丢包，或者请求-响应很短的场景：DNS 查询、DHCP、音视频通话与直播、在线游戏、物联网上报、QUIC/HTTP/3（在 UDP 之上自己实现可靠传输）。
+2. 最大长度：UDP 首部的长度字段为 16 位，整个 UDP 数据报最大 65535 字节，减去 UDP 首部 8 字节和 IPv4 首部 20 字节，**IPv4 下单个数据报最多承载 65507 字节**数据。本章说的"64K 以内"就是这个意思（详见上文第 5 节）。
+3. 实际建议：以太网 MTU 通常为 1500 字节，数据超过 1472（1500 - 20 - 8）字节会发生 IP 分片，任意一片丢失整个数据报就丢失，所以实际应用一般把单个 UDP 包控制在 MTU 以内。
+4. Java 中如果接收端的 `DatagramPacket` 缓冲区小于数据报，**多余部分会被截断丢弃**（详见上文第 13 节）。
+5. UDP 想要可靠，需要在应用层自己实现序号、确认、重传（如 QUIC、KCP）。
+
+### 三、HTTP 与应用层
+
+### Q12：HTTP 和 HTTPS 的区别？HTTPS 是如何保证安全的？【高频】
+
+| 对比 | HTTP | HTTPS |
+| --- | --- | --- |
+| 安全性 | 明文传输，可被窃听、篡改、冒充 | HTTP + TLS（早期称 SSL），加密、完整性校验、身份认证 |
+| 默认端口 | 80 | 443 |
+| 证书 | 不需要 | 需要 CA 签发的数字证书 |
+| 性能 | 无额外握手 | 多了 TLS 握手和加解密开销（TLS 1.3 已把完整握手降到 1-RTT） |
+
+HTTPS 的核心思路：
+
+1. **非对称加密协商密钥**（RSA 或 ECDHE 密钥交换），**对称加密传输数据**（如 AES），兼顾安全和性能。
+2. **数字证书 + CA** 解决"公钥是不是真的服务器的"问题：浏览器内置受信任的根证书，用 CA 公钥验证服务器证书签名、域名、有效期。
+3. **摘要算法 / MAC** 保证数据完整性，防篡改。
+
+TLS 1.2 握手简述：ClientHello（支持的版本、加密套件、随机数）→ ServerHello + 证书 → 客户端验证证书、双方交换密钥参数 → 生成会话密钥 → 双方 Finished 后开始加密通信。
+
+### Q13：HTTP/1.0、1.1、2、3 有什么区别？【中频】
+
+| 版本 | 主要特点 |
+| --- | --- |
+| HTTP/1.0 | 默认**短连接**，每个请求都要新建 TCP 连接（可以用非标准的 `Connection: keep-alive` 扩展） |
+| HTTP/1.1 | 默认**长连接**（persistent connection）；必须带 `Host` 头（支持虚拟主机）；支持分块传输 `Transfer-Encoding: chunked`、断点续传（`Range`）、更丰富的缓存控制（`Cache-Control`、`ETag`）；虽然定义了管道化（pipelining），但响应必须按顺序返回，存在**队头阻塞**，浏览器基本没有启用 |
+| HTTP/2（2015） | **二进制分帧**；**多路复用**：一个 TCP 连接上并发多个流，解决 HTTP 层的队头阻塞；**HPACK 头部压缩**；服务器推送（Chrome 等浏览器已移除支持，实际很少用）；但仍基于 TCP，丢包时 **TCP 层的队头阻塞**仍在 |
+| HTTP/3（RFC 9114，2022） | 基于 **QUIC**（运行在 UDP 之上），在 QUIC 中实现可靠传输和 TLS 1.3；流之间互不阻塞，彻底解决队头阻塞；建连更快（1-RTT，会话恢复可 0-RTT）；支持**连接迁移**（用连接 ID 而非四元组标识连接，网络切换不断线） |
+
+### Q14：GET 和 POST 有什么区别？【高频】
+
+| 对比 | GET | POST |
+| --- | --- | --- |
+| 语义 | 获取资源 | 提交数据、创建资源或执行处理 |
+| 安全/幂等 | **安全且幂等**（按规范不应修改服务器状态） | 非幂等 |
+| 参数位置 | 一般放在 URL 查询字符串中 | 一般放在请求体中 |
+| 长度限制 | HTTP 规范**没有限制**，但浏览器和服务器对 URL 长度有限制（如 Tomcat 默认请求头大小 8KB） | 理论上无限制，由服务器配置决定（如 Tomcat `maxPostSize` 默认 2MB） |
+| 缓存 | 可被浏览器/代理缓存，可收藏为书签 | 默认不缓存 |
+| 历史记录 | 参数保留在浏览器历史中 | 不保留 |
+| 编码 | 只能 URL 编码 | 支持 `application/x-www-form-urlencoded`、`multipart/form-data`、`application/json` 等 |
+
+说明：
+
+- "POST 比 GET 安全"只是相对而言（参数不显示在地址栏和日志里），在 HTTP 下二者都是明文，真正的安全靠 HTTPS。
+- "GET 发一个 TCP 包，POST 发两个"的说法并不普遍成立，只是某些客户端实现的行为（例如使用 `Expect: 100-continue` 时），不是协议规定。
+- 规范上 GET 也可以带请求体，但语义未定义，很多服务器和框架会忽略，不推荐。
+
+### Q15：常见的 HTTP 状态码有哪些？【高频】
+
+| 分类 | 状态码 |
+| --- | --- |
+| 1xx 信息 | 100 Continue、101 Switching Protocols（如升级为 WebSocket） |
+| 2xx 成功 | **200** OK、201 Created、204 No Content、206 Partial Content（断点续传/分段下载） |
+| 3xx 重定向 | **301** 永久重定向、**302** 临时重定向、**304** Not Modified（协商缓存命中）、307 临时重定向（不改变请求方法）、308 永久重定向（不改变请求方法） |
+| 4xx 客户端错误 | **400** Bad Request、**401** Unauthorized（未认证）、**403** Forbidden（已认证但无权限）、**404** Not Found、405 Method Not Allowed、429 Too Many Requests（限流） |
+| 5xx 服务端错误 | **500** Internal Server Error、**502** Bad Gateway（网关/代理收到上游无效响应，如上游服务挂了）、**503** Service Unavailable（过载或维护）、**504** Gateway Timeout（网关等待上游超时） |
+
+常考辨析：301 vs 302（永久 vs 临时，影响浏览器缓存和搜索引擎）、401 vs 403、502 vs 504。
+
+### Q16：Cookie 和 Session 的区别？【高频】
+
+| 对比 | Cookie | Session |
+| --- | --- | --- |
+| 存储位置 | **客户端**（浏览器） | **服务端**（内存、Redis 等） |
+| 安全性 | 较低，可被查看和篡改，敏感信息不应明文存放 | 较高，客户端只持有 Session ID |
+| 大小 | 单个约 4KB，每个域名数量有限 | 理论上不限，但占用服务器资源 |
+| 生命周期 | 由 `Expires`/`Max-Age` 决定，不设置则关闭浏览器失效 | 由服务器超时时间控制（Tomcat 默认 30 分钟） |
+
+关系与延伸：
+
+- HTTP 是**无状态**的。服务端创建 Session 后把 Session ID 通过 Cookie（Tomcat 中名为 `JSESSIONID`）下发，浏览器后续请求自动带上，服务端据此找到对应 Session。禁用 Cookie 时可以用 URL 重写传递。
+- 分布式部署下 Session 不共享，常见方案：Session 粘滞、Session 复制、**集中存储（Spring Session + Redis）**，或改用无状态的 **Token/JWT**。
+- 安全相关的 Cookie 属性：`HttpOnly`（防 XSS 读取）、`Secure`（仅 HTTPS 传输）、`SameSite`（缓解 CSRF）。
+
+### Q17：DNS 解析的过程是怎样的？【中频】
+
+以访问 `www.example.com` 为例：
+
+1. 浏览器 DNS 缓存 → 操作系统 DNS 缓存 → 本地 `hosts` 文件；
+2. 都没有命中，则向**本地 DNS 服务器**（运营商或公司配置的递归解析器，如 `8.8.8.8`）发起查询，客户端与本地 DNS 之间通常是**递归查询**；
+3. 本地 DNS 服务器没有缓存时进行**迭代查询**：
+   - 询问**根域名服务器** → 返回 `.com` 顶级域名服务器地址；
+   - 询问 **`.com` 顶级域名服务器** → 返回 `example.com` 的权威域名服务器地址；
+   - 询问**权威域名服务器** → 返回 `www.example.com` 的 IP；
+4. 本地 DNS 缓存结果（按 TTL）并返回给客户端。
+
+补充：
+
+- DNS 查询主要使用 **UDP 53 端口**；响应过大（传统上超过 512 字节，EDNS 可以扩大这个限制）被截断时，或进行区域传送时使用 TCP。
+- 常见记录类型：A（IPv4）、AAAA（IPv6）、CNAME（别名）、MX（邮件）、NS（域名服务器）。
+- Java 中 `InetAddress.getByName()` 会走这一流程，并且 JVM 自己也有 DNS 缓存（`networkaddress.cache.ttl`，未启用安全管理器时默认缓存 30 秒），切换 DNS 后可能需要注意这个缓存。
+
+### Q18：从浏览器输入 URL 到页面展示，发生了什么？【高频】
+
+1. **解析 URL**：判断协议、域名、端口、路径；检查浏览器缓存（强缓存命中则直接使用）。
+2. **DNS 解析**：把域名解析为 IP（见 Q17）。
+3. **建立 TCP 连接**：三次握手（见 Q4）；如果是 HTTPS，再进行 **TLS 握手**（见 Q12）；HTTP/3 则是 QUIC 握手。
+4. **发送 HTTP 请求**：请求行、请求头（Host、Cookie 等）、请求体。数据在各层封装，经过路由器逐跳转发（期间会用到 ARP 获取下一跳 MAC 地址）。
+5. **服务器处理**：可能经过 CDN、负载均衡（Nginx）、Web 服务器（Tomcat）、应用程序、数据库/缓存，生成响应。
+6. **返回 HTTP 响应**：状态码、响应头（`Content-Type`、`Set-Cookie`、缓存头）、响应体（HTML）。
+7. **浏览器解析渲染**：解析 HTML 构建 DOM 树，解析 CSS 构建 CSSOM，合成渲染树 → 布局（Layout）→ 绘制（Paint）→ 合成显示；遇到 JS、CSS、图片等资源继续发起请求。
+8. **连接关闭或复用**：HTTP/1.1 默认长连接可复用；最终关闭时四次挥手（见 Q5）。
+
+### 四、Java Socket 编程
+
+### Q19：Java 中 TCP Socket 编程的基本流程是什么？【高频】
+
+详见上文第 7 节表格，要点：
+
+1. 服务端：`new ServerSocket(port)`（底层完成 socket + bind + listen）→ 循环 `accept()` 阻塞等待，每接受一个连接返回一个新的 `Socket` → 通过 `getInputStream()`/`getOutputStream()` 读写 → 关闭。
+2. 客户端：`new Socket(host, port)`（底层完成三次握手）→ 获取流读写 → 关闭。
+3. `ServerSocket` 只负责"接客"，真正通信用的是 `accept()` 返回的 `Socket`；一个 `ServerSocket` 可以 `accept()` 出多个 `Socket`。
+4. 底层对应的系统调用：服务端 `socket → bind → listen → accept → read/write → close`；客户端 `socket → connect → write/read → close`。
+5. 三次握手由内核在 `accept()` 之前完成，`accept()` 只是从全连接队列中取出已建立的连接。
+
+### Q20：`accept()`、`read()` 为什么会阻塞？BIO 一连接一线程有什么问题？【高频】
+
+1. `accept()` 在没有新连接时阻塞；`InputStream.read()` 在没有数据且对方未关闭输出时阻塞（详见上文第 9 节）。所以单线程的 BIO 服务器同一时刻只能服务一个客户端。
+2. 常见改进是**每来一个连接创建一个线程**处理，问题是：
+   - 线程是重量级资源（每个平台线程默认栈约 1MB），连接数上千时内存和**线程上下文切换**开销巨大；
+   - 大量线程实际上都阻塞在 `read()` 上空等，资源利用率低；
+   - 连接过多时可能 `OutOfMemoryError: unable to create new native thread`。
+3. 用**线程池**（"伪异步 IO"）可以限制线程数，但慢连接会占满线程池，其他请求排队。
+4. 根本解决：**NIO + IO 多路复用**（一个线程用 `Selector` 管理成千上万个连接，只处理已就绪的），以及在此基础上封装的 Netty。
+5. 版本补充：JDK 21 正式引入**虚拟线程**（JEP 444），虚拟线程阻塞在 IO 上时会让出底层载体线程，让"一个请求一个线程"的阻塞式写法也能支撑高并发。
+
+### Q21：为什么需要 `shutdownOutput()`？它和 `close()` 有什么区别？【中频】
+
+详见上文第 9 节，面试回答要点：
+
+1. TCP 是字节流，接收方只能通过"读到 `-1`"知道对方发送完毕，而 `-1` 只有在对方**关闭输出方向**（发出 FIN）后才会出现。
+2. 双向通信时客户端还要读回复，不能关闭 socket，所以用 `shutdownOutput()` 只关闭输出方向，即 TCP 的**半关闭**（发送 FIN，但仍能接收数据）。
+3. 关闭 `socket.getOutputStream()` 返回的流或调用 `socket.close()` 会**关闭整个 socket**，之后读写都会抛 `SocketException`。
+4. 更通用的做法是在应用层定义消息边界（换行符、长度前缀，见 Q9），这样一个连接就可以收发多条消息。
+
+### Q22：常用的 Socket 选项有哪些？【中频】
+
+| 选项 | Java 方法 | 作用 |
+| --- | --- | --- |
+| `SO_TIMEOUT` | `setSoTimeout(ms)` | 设置 `read()`（或 `ServerSocket.accept()`）的最长阻塞时间，超时抛 `SocketTimeoutException`，但 socket 仍然有效；默认 0 表示无限等待 |
+| 连接超时 | `socket.connect(addr, timeoutMs)` | 限制建立连接的时间；`new Socket(host, port)` 不能设置连接超时 |
+| `TCP_NODELAY` | `setTcpNoDelay(true)` | 禁用 **Nagle 算法**。Nagle 会把小包攒起来，在前一个包被确认后再发送，以减少小包数量；但与接收方的**延迟确认**叠加时可能产生明显延迟（Linux 上延迟确认的最小超时约 40ms）。RPC、游戏等低延迟场景通常开启 `TCP_NODELAY`（Netty 中也常设置） |
+| `SO_KEEPALIVE` | `setKeepAlive(true)` | TCP 保活：连接空闲一段时间后发送探测包检测对方是否存活。Linux 默认空闲 **2 小时**（`tcp_keepalive_time = 7200` 秒）才开始探测，时间太长，所以实际项目通常在**应用层做心跳**（如 Netty `IdleStateHandler`） |
+| `SO_REUSEADDR` | `setReuseAddress(true)` | 允许绑定处于 TIME_WAIT 的端口，服务重启时常用（需在 `bind` 前设置） |
+| `SO_LINGER` | `setSoLinger(true, sec)` | 控制 `close()` 时如何处理未发送的数据；设置为 0 秒时 `close()` 会直接发送 RST，跳过四次挥手和 TIME_WAIT |
+| `SO_RCVBUF` / `SO_SNDBUF` | `setReceiveBufferSize` / `setSendBufferSize` | 内核接收/发送缓冲区大小，影响吞吐量和 TCP 窗口 |
+
+易混点：**TCP 的 keepalive**（传输层保活探测）和 **HTTP 的 keep-alive**（应用层复用 TCP 连接，即长连接）是两回事。
+
+### Q23：select、poll、epoll 有什么区别？【高频】
+
+三者都是 Linux 下的 **IO 多路复用**机制：一个线程同时监视多个文件描述符（fd），哪个就绪就处理哪个。Java NIO 的 `Selector` 在 Linux 上默认基于 epoll 实现（macOS 上基于 kqueue）。
+
+| 对比 | select | poll | epoll |
+| --- | --- | --- | --- |
+| fd 集合结构 | 位图 `fd_set` | `pollfd` 结构体数组 | 内核中用**红黑树**保存监听的 fd，用**就绪链表**保存就绪的 fd |
+| 最大连接数 | 受 `FD_SETSIZE` 限制，默认 **1024** | 无硬性上限（受系统最大文件数限制） | 无硬性上限 |
+| 每次调用的拷贝 | 每次都要把整个 fd 集合从用户态拷贝到内核态 | 同 select | fd 通过 `epoll_ctl` **只注册一次**，`epoll_wait` 时无需重复拷贝 |
+| 获取就绪 fd | 内核和用户态都要**遍历**所有 fd，O(n) | 同样遍历，O(n) | 内核通过**回调**把就绪的 fd 放进就绪链表，`epoll_wait` 只返回就绪的 fd，与就绪数量相关 |
+| 触发方式 | 水平触发 | 水平触发 | 支持**水平触发 LT**（默认，只要还有数据就一直通知）和**边缘触发 ET**（状态变化时只通知一次，需要一次读完，配合非阻塞 IO） |
+
+- epoll 的三个系统调用：`epoll_create`（创建实例）、`epoll_ctl`（增删改监听的 fd）、`epoll_wait`（等待就绪事件）。
+- 结论：在**连接数多、活跃连接少**的场景（典型的高并发长连接服务器）epoll 优势明显；Nginx、Redis、Netty 在 Linux 上都基于 epoll。
+- 网上常说"epoll 用 mmap 共享内存来避免拷贝"，这是误传，epoll 的就绪事件仍然通过拷贝返回给用户态，它高效的关键在于"注册一次"和"只返回就绪的 fd"。
+
+### Q24：Netty 是什么？为什么不直接用 JDK NIO？【中频】
+
+1. Netty 是一个基于 NIO 的**异步、事件驱动**的高性能网络应用框架，被 Dubbo、RocketMQ、Elasticsearch、gRPC-Java、Spring WebFlux（Reactor Netty）等广泛使用。
+2. JDK 原生 NIO 的问题：API 复杂（Buffer 的 `flip` 等操作易错），需要自己处理断线重连、半包粘包、心跳、异常等；还存在著名的 **epoll 空轮询 bug**（`select()` 在没有就绪事件时被意外唤醒并立即返回，导致 CPU 100%），Netty 通过检测空轮询次数（默认 512 次）后**重建 Selector** 来规避。
+3. 核心组件：
+   - `EventLoopGroup` / `EventLoop`：事件循环线程，一个 `EventLoop` 绑定一个线程，负责多个 `Channel` 的 IO 事件；
+   - `Channel`：对网络连接的抽象；
+   - `ChannelPipeline` + `ChannelHandler`：责任链模式，入站/出站处理器串成流水线，编解码、业务逻辑都写成 Handler；
+   - `ByteBuf`：替代 `ByteBuffer`，读写索引分离无需 `flip`、可自动扩容、支持池化和堆外内存；
+   - `Bootstrap` / `ServerBootstrap`：启动引导类。
+4. 线程模型：**主从 Reactor 多线程模型**，`BossGroup` 负责 `accept` 新连接，`WorkerGroup` 负责已建立连接的读写。
+5. 性能特性：零拷贝（`CompositeByteBuf`、`slice`、`FileRegion` 底层使用 `transferTo`）、内存池、无锁化串行设计（一个 Channel 的事件始终由同一个 EventLoop 处理）、高效的编解码器（内置粘包拆包解码器，见 Q9）。
 
 ---
 

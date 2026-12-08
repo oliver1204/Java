@@ -78,7 +78,7 @@ System.out.println(a.name);     // 通过对象也能访问
 ### 1.4 类变量的内存布局
 
 - 类变量**随着类的加载而创建**，所以没有创建对象也能通过 `类名.类变量名` 访问。
-- 不同 JDK 版本类变量存放位置不同：JDK 7 及以前放在方法区（永久代）的静态域；JDK 8 及以后存放在**堆**中这个类对应的 `Class` 对象里。
+- 不同 JDK 版本类变量存放位置不同（以 HotSpot 为例）：JDK 6 及以前放在方法区（永久代）；**JDK 7 起**存放在**堆**中这个类对应的 `Class` 对象里（课程中常说“JDK 8 以后在堆中”，JDK 8 的变化是用元空间取代了永久代）。详见文末面试重点 Q3。
 - 无论放在哪里，结论都一样：**① 被同一个类的所有对象共享；② 在类加载时就生成了。**
 
 ### 1.5 使用细节
@@ -1705,6 +1705,364 @@ Outer10.Inner10 inner10_ = Outer10.getInner10_();      // 方式 2（静态方�
 | 外部类访问它 | 作用域内创建对象 | — | 创建对象再访问 | 创建对象再访问 |
 | 外部其他类访问 | 不能 | 不能 | `外部对象.new 内部类()` 或方法返回 | `new 外部类.内部类()` 或方法返回 |
 | 重名时访问外部类成员 | `外部类名.this.成员` | `外部类名.this.成员` | `外部类名.this.成员` | `外部类名.成员` |
+
+---
+
+## 面试重点
+
+> 本模块汇总与本章主题相关的常见 Java 面试题，不局限于课程源码。【高频】表示几乎必问，【中频】表示经常出现或作为追问。基础概念上文已详细讲过的，这里只给面试回答要点并标注“详见上文”。
+
+### （一）static 与类加载
+
+### Q1：说说 static 关键字的用法和限制【高频】
+
+- **能修饰**：成员变量（类变量）、成员方法（类方法）、代码块（静态代码块）、内部类（静态内部类）；还有 `import static` 静态导入。
+- **不能修饰**：顶层类（外部类）、局部变量、构造器。
+- **限制**：
+  - 静态方法 / 静态代码块中只能直接访问静态成员，不能使用 `this`、`super`（因为它们不依赖对象，调用时可能根本没有对象）。
+  - 静态方法不能是 `abstract` 的（抽象方法需要子类重写，而静态方法属于类、不参与多态）。
+  - 非静态成员可以访问静态成员，反之不行。
+- 详见上文第一、二节、第 4.8 节。
+
+### Q2：静态方法能被重写吗？能被继承吗？【高频】
+
+- 静态方法**可以被继承**（子类可以通过 `子类名.方法()` 调用父类的静态方法），但**不能被重写**。
+- 子类定义了签名相同的静态方法，叫做**隐藏（hiding）**而不是重写：调用哪个版本由**编译类型**决定，没有动态绑定。
+
+```java
+class A { static void f() { System.out.println("A"); } }
+class B extends A { static void f() { System.out.println("B"); } }
+A a = new B();
+a.f();   // 输出 A：静态方法看编译类型（实际会被编译成 A.f()）
+```
+
+- 在子类的同名静态方法上加 `@Override` 会编译报错，可以借此验证。
+- 同理，`private` 方法也不能被重写（子类根本看不到）。
+
+### Q3：静态变量存放在哪里？不同 JDK 版本有什么变化？【中频】
+
+以 HotSpot 虚拟机为例：
+
+| 版本 | 方法区的实现 | 静态变量位置 | 字符串常量池位置 |
+| --- | --- | --- | --- |
+| JDK 6 及以前 | 永久代（PermGen） | 永久代 | 永久代 |
+| JDK 7 | 永久代（逐步“去永久代”） | **堆**中该类的 `Class` 对象里 | **堆** |
+| JDK 8 及以后 | **元空间（Metaspace，使用本地内存）**，永久代被移除 | 堆中该类的 `Class` 对象里 | 堆 |
+
+- 补充说明：静态变量和字符串常量池从永久代移到堆是在 **JDK 7** 完成的；JDK 8 的变化是彻底移除永久代，类的元数据（类结构、方法信息等）放到元空间。
+- 面试回答时把“**静态变量跟着 `Class` 对象在堆里，类元数据在元空间**”说清楚即可。
+
+### Q4：类什么时候会被加载（初始化）？哪些情况不会触发初始化？【中频】
+
+会触发类**初始化**（执行 `<clinit>`，即静态变量赋值 + 静态代码块）的主动使用场景：
+
+1. `new` 对象；
+2. 读写类的静态变量（`static final` 编译期常量除外）、调用静态方法；
+3. 初始化子类时，父类先初始化；
+4. 反射调用，如 `Class.forName("xxx")`（默认会初始化）；
+5. 包含 `main` 方法的启动类。
+
+**不会**触发初始化的被动引用（经典陷阱）：
+
+- 通过子类引用父类的静态变量：`Son.fatherStaticField` 只初始化父类，不初始化子类。
+- 定义该类的数组：`Cat[] arr = new Cat[10];` 不会初始化 `Cat`。
+- 访问 `static final` 的编译期常量（如 `static final int N = 10;`），常量在编译期已经放进调用方的常量池（详见上文第 6.2 节）。
+- `ClassLoader.loadClass("xxx")` 只加载、不初始化；`Class.forName(name, false, loader)` 也不初始化。
+
+### Q5：父子类中静态代码块、普通代码块、构造器的执行顺序？【高频】
+
+```
+父类静态（静态属性初始化 + 静态代码块，按定义顺序）
+→ 子类静态（同上）
+→ 父类普通（普通属性初始化 + 普通代码块，按定义顺序）
+→ 父类构造器
+→ 子类普通（同上）
+→ 子类构造器
+```
+
+- 静态部分只在类初始化时执行一次；普通部分每 `new` 一次执行一次。
+- 原理：构造器的第一行隐含 `super()`，`super()` 返回后才执行本类的普通代码块和普通属性初始化，再执行构造器剩余代码。
+- 详见上文第 4.5～4.7 节。
+- **常见追问（陷阱题）**：父类构造器中调用了被子类重写的方法，会怎样？会动态绑定到子类的方法，但此时子类的普通属性还没初始化，读到的是默认值（`0` / `null`）。
+
+```java
+class Father {
+    Father() { show(); }
+    void show() {}
+}
+class Son extends Father {
+    int x = 10;
+    @Override void show() { System.out.println(x); }
+}
+new Son();   // 输出 0，而不是 10
+```
+
+### （二）单例模式
+
+### Q6：单例模式有哪几种写法？各有什么优缺点？【高频】
+
+| 写法 | 懒加载 | 线程安全 | 说明 |
+| --- | --- | --- | --- |
+| 饿汉式 | 否 | 是 | 类初始化时创建，JVM 保证类初始化线程安全；缺点是可能浪费资源（详见上文第 5.3 节） |
+| 懒汉式（无锁） | 是 | **否** | 多线程下可能创建多个实例（详见上文第 5.4 节） |
+| 懒汉式（`synchronized` 方法） | 是 | 是 | 每次 `getInstance()` 都加锁，性能差 |
+| 双重检查锁（DCL）+ `volatile` | 是 | 是 | 只在第一次创建时加锁，常用 |
+| 静态内部类 | 是 | 是 | 利用类加载机制，简洁，推荐 |
+| 枚举 | 否 | 是 | 天然防反射、防序列化破坏，《Effective Java》推荐 |
+
+### Q7：手写双重检查锁单例，为什么要两次判空？为什么必须加 volatile？【高频】
+
+```java
+public class Singleton {
+    private static volatile Singleton instance;
+    private Singleton() {}
+
+    public static Singleton getInstance() {
+        if (instance == null) {                  // 第一次检查：已创建就不再加锁，提升性能
+            synchronized (Singleton.class) {
+                if (instance == null) {          // 第二次检查：防止多个线程排队进来后重复创建
+                    instance = new Singleton();
+                }
+            }
+        }
+        return instance;
+    }
+}
+```
+
+- **为什么要第二次判空**：线程 A、B 同时通过第一次检查，A 先拿到锁创建了对象，B 随后拿到锁，如果不再判断就会再创建一个。
+- **为什么要 `volatile`**：`instance = new Singleton()` 不是原子操作，大致分三步：① 分配内存；② 调用构造器初始化对象；③ 把引用赋给 `instance`。JIT / CPU 可能把它**重排序**成 ①③②。这时线程 B 在第一次检查时看到 `instance != null`，直接返回了一个**还没初始化完成的对象**。`volatile` 禁止这种重排序，并保证可见性。
+- 注意：`volatile` 修复 DCL 依赖 **JDK 5（JSR-133）** 之后的新 Java 内存模型，JDK 5 之前即使加 `volatile` 也不安全。
+
+### Q8：静态内部类实现单例的原理？【高频】
+
+```java
+public class Singleton {
+    private Singleton() {}
+    private static class Holder {
+        private static final Singleton INSTANCE = new Singleton();
+    }
+    public static Singleton getInstance() {
+        return Holder.INSTANCE;
+    }
+}
+```
+
+- **懒加载**：外部类加载时，静态内部类 `Holder` 不会被加载；只有第一次调用 `getInstance()` 访问 `Holder.INSTANCE` 时，才会初始化 `Holder`，创建实例。
+- **线程安全**：类的初始化（`<clinit>`）由 JVM 加锁保证只执行一次，无需手动同步。
+- 缺点：和普通写法一样，可以被反射、序列化破坏。
+
+### Q9：为什么说枚举是实现单例的最佳方式？【高频】
+
+```java
+public enum Singleton {
+    INSTANCE;
+    public void doSomething() { ... }
+}
+```
+
+1. **写法最简单**，线程安全由类初始化保证（枚举常量在静态代码块中创建）。
+2. **防反射**：`Constructor.newInstance()` 内部会检查，如果目标类是枚举，直接抛出 `IllegalArgumentException: Cannot reflectively create enum objects`。
+3. **防序列化破坏**：枚举的序列化只写出常量名，反序列化时通过 `Enum.valueOf()` 按名字查找已有常量，不会创建新对象；而且序列化机制会忽略枚举中自定义的 `readObject` / `writeReplace` 等方法。
+- 缺点：不是懒加载；不能继承其他类（已隐式继承 `Enum`）。
+- 详见第 11 章面试重点“枚举实现单例”。
+
+### Q10：反射和序列化如何破坏单例？如何防御？【中频】
+
+- **反射破坏**：
+
+```java
+Constructor<Singleton> c = Singleton.class.getDeclaredConstructor();
+c.setAccessible(true);               // 突破 private
+Singleton s2 = c.newInstance();      // 得到一个新对象
+```
+
+  防御：在私有构造器中判断实例已存在就抛异常（对饿汉式、静态内部类有效；对懒汉式，如果反射先于 `getInstance()` 调用，仍可能被绕过）。最彻底的办法是用**枚举**。
+
+- **序列化破坏**：单例类实现了 `Serializable`，反序列化时 `ObjectInputStream` 会通过反射新建对象，得到的不是原来的实例。
+  防御：添加 `readResolve()` 方法，反序列化时会用它的返回值替换新建的对象：
+
+```java
+private Object readResolve() {
+    return getInstance();
+}
+```
+
+- 另外克隆也可能破坏单例：不要实现 `Cloneable`，或在 `clone()` 中返回单例 / 抛异常。
+
+### （三）final
+
+### Q11：final、finally、finalize 的区别？【高频】
+
+| 名称 | 类型 | 作用 |
+| --- | --- | --- |
+| `final` | 关键字（修饰符） | 修饰类（不能被继承）、方法（不能被重写）、变量（只能赋值一次） |
+| `finally` | 关键字（异常处理） | 和 `try` 搭配，无论是否发生异常都会执行，常用于释放资源（详见第 12 章） |
+| `finalize()` | `Object` 的方法 | 对象被 GC 回收前可能被调用一次，用于清理资源。执行时机不确定、甚至不保证执行，且影响 GC 性能。**JDK 9 起被标记为 `@Deprecated`，JDK 18（JEP 421）起标记为将要移除**，应改用 `try-with-resources` 或 `java.lang.ref.Cleaner`（JDK 9+） |
+
+### Q12：final 修饰引用类型变量时，对象的内容能改吗？【高频】
+
+- 能改。`final` 修饰引用类型时，**限制的是引用不能再指向别的对象**，对象内部的状态仍可以修改。
+
+```java
+final StringBuilder sb = new StringBuilder("a");
+sb.append("b");                 // OK，对象内容改变
+// sb = new StringBuilder();    // 编译错误，引用不能改变
+
+final int[] arr = {1, 2, 3};
+arr[0] = 100;                   // OK
+```
+
+- 想要真正不可变，需要设计不可变类（如 `String`）：类用 `final` 修饰、字段 `private final`、不提供 setter、对可变字段做防御性拷贝。
+
+### Q13：final 还有哪些需要注意的点？【中频】
+
+- `final` 成员变量必须初始化：普通 `final` 属性可在定义时、普通代码块、构造器中赋值；`static final` 属性只能在定义时或静态代码块中赋值（详见上文第 6.2 节）。
+- `final` 类中的方法隐式不能被重写，所以没必要再加 `final`；`String`、`Integer` 等包装类都是 `final` 类。
+- `static final` 修饰的基本类型 / `String` 字面量是**编译期常量**，访问它不会触发类初始化（见 Q4）。
+- `abstract` 和 `final` 不能同时修饰类或方法（一个要求被继承/重写，一个禁止）。
+- 多线程中，`final` 字段在构造器结束后对其他线程可见（JMM 对 `final` 字段的初始化安全保证），这是不可变对象线程安全的基础。
+
+### （四）抽象类与接口
+
+### Q14：抽象类和接口的区别？什么时候用哪个？【高频】
+
+在上文第 8.7 节对比表的基础上，面试中还要答出版本变化和设计思想：
+
+| 对比项 | 抽象类 | 接口 |
+| --- | --- | --- |
+| 构造器 | 有（供子类 `super()` 调用） | 没有 |
+| 成员变量 | 任意 | 只能是 `public static final` 常量 |
+| 方法 | 任意 | JDK 7 及以前：只有 `public abstract` 方法；**JDK 8**：增加 `default` 方法和 `static` 方法；**JDK 9**：增加 `private` 方法（含 `private static`） |
+| 访问修饰符 | 任意 | 方法默认 `public`（`private` 方法除外） |
+| 继承 | 单继承 | 类可实现多个接口，接口可 `extends` 多个接口 |
+| 设计语义 | **is-a**，抽取子类的共性，代码复用 | **like-a / has-a 能力**，定义规范和契约 |
+
+- **怎么选**：需要共享代码、状态（成员变量），且子类是同一类事物时用抽象类；只需定义能力 / 行为规范，或需要多重“继承”时用接口。实际开发中常见“接口 + 抽象类（骨架实现）+ 具体类”的组合，例如 `List` → `AbstractList` → `ArrayList`。
+
+### Q15：接口能有构造器吗？抽象类呢？抽象类不能实例化，要构造器干什么？【高频】
+
+- **接口没有构造器**：接口没有实例字段需要初始化，也不能被实例化。
+- **抽象类有构造器**：虽然不能直接 `new`，但子类创建对象时要通过 `super(...)` 调用父类构造器，完成父类部分属性的初始化。
+- `new 抽象类() { ... }` 并不是实例化抽象类，而是创建了一个匿名子类的对象（详见上文第 9.4.3 节）。
+
+### Q16：JDK 8 的 default 方法有什么用？多个接口有同名 default 方法怎么办？【中频】
+
+- **作用**：接口演进时**向后兼容**。例如 JDK 8 给 `Collection` 增加 `stream()`、给 `Iterable` 增加 `forEach()`，如果是抽象方法，所有已有实现类都会编译失败；用 `default` 方法提供默认实现就不会。
+- **冲突规则**：
+  1. **类优先**：父类中的方法优先于接口的 `default` 方法。
+  2. **子接口优先**：更具体的接口胜出。
+  3. 仍然冲突（两个无关接口有同签名的 `default` 方法）时，实现类**必须重写**该方法，可以用 `接口名.super.方法()` 指定调用哪一个：
+
+```java
+interface A { default void hi() { System.out.println("A"); } }
+interface B { default void hi() { System.out.println("B"); } }
+class C implements A, B {
+    @Override
+    public void hi() { A.super.hi(); }   // 必须重写，否则编译错误
+}
+```
+
+- 接口的 `static` 方法**不会被实现类继承**，只能通过 `接口名.方法()` 调用。
+- JDK 9 的 `private` 方法用来抽取多个 `default` 方法中的公共代码，又不暴露给实现类。
+
+### Q17：什么是模板方法模式？JDK 或框架中有哪些应用？【中频】
+
+- 定义：在父类（通常是抽象类）中定义算法的**骨架**（模板方法，常用 `final` 修饰防止被重写），把其中可变的步骤延迟到子类实现。依靠的是**动态绑定**。详见上文第 7.5 节。
+- 常见应用：
+  - `java.util.AbstractList`：`addAll`、`iterator` 等基于子类实现的 `get(int)`、`size()`；
+  - `java.io.InputStream`：`read(byte[], int, int)` 基于抽象方法 `read()` 实现；
+  - `javax.servlet.http.HttpServlet`：`service()` 根据请求方式分派到 `doGet()` / `doPost()`；
+  - `AbstractQueuedSynchronizer`（AQS）：子类实现 `tryAcquire()` / `tryRelease()`；
+  - Spring 中的 `JdbcTemplate`、`AbstractApplicationContext.refresh()` 等。
+- 钩子方法（hook）：父类提供空实现或默认实现的方法，子类可选择性重写，用来影响模板流程。
+
+### （五）内部类
+
+### Q18：内部类有哪几种？静态内部类和成员内部类有什么区别？【高频】
+
+四种：局部内部类、匿名内部类、成员内部类、静态内部类（对比详见上文第 9.7 节）。
+
+静态内部类 vs 成员（非静态）内部类：
+
+| 对比项 | 成员内部类 | 静态内部类 |
+| --- | --- | --- |
+| 是否持有外部类引用 | **持有**（编译器生成 `this$0` 字段） | **不持有** |
+| 创建方式 | 必须先有外部类对象：`outer.new Inner()` | 不需要外部类对象：`new Outer.Inner()` |
+| 访问外部类成员 | 所有成员（含实例成员） | 只能直接访问静态成员 |
+| 能否定义静态成员 | JDK 16 之前只能定义 `static final` 常量；**JDK 16 起允许定义静态成员**（JEP 395） | 可以 |
+| 典型应用 | 迭代器（如 `ArrayList` 中的 `Itr`） | `HashMap.Node`、Builder 模式、单例的 Holder |
+
+- 能用静态内部类就优先用静态内部类，避免无意中持有外部类引用。
+
+### Q19：为什么匿名内部类 / 局部内部类访问的局部变量必须是 final（或事实上 final）？【高频】
+
+- **原因**：局部变量存储在方法的栈帧中，方法结束就销毁；而内部类对象可能在方法结束后依然存在（比如被作为回调保存起来或交给其他线程）。所以编译器的做法是：把用到的局部变量**复制一份**，通过构造器传进内部类，保存为内部类的字段（如 `val$x`）。
+- 既然是一份拷贝，如果允许外面或里面任一方修改，两份数据就会不一致，产生歧义。所以 Java 要求这个变量不可改变。
+- **版本差异**：JDK 7 及以前必须显式写 `final`；**JDK 8 起**只要变量是**事实上 final（effectively final）**，即初始化后从未被修改，就可以省略 `final`，但一旦修改就会编译报错。Lambda 表达式也遵循同样的规则。
+- 访问外部类的**成员变量**没有这个限制，因为内部类是通过持有的外部类引用 `外部类.this` 去访问的。
+- 需要在内部类中修改时，常见变通：使用数组 `int[] count = {0};`、`AtomicInteger` 或改成成员变量。
+
+### Q20：内部类为什么可能导致内存泄漏？如何避免？【中频】
+
+- **原因**：非静态内部类和匿名内部类的对象会**隐式持有外部类对象的引用**（`this$0`）。如果内部类对象的生命周期比外部类长（被静态变量引用、被线程池中长时间运行的任务持有、注册为监听器后未注销等），外部类对象就无法被 GC 回收。
+- 典型场景：Android 中 `Activity` 里的非静态 `Handler` / 匿名 `Runnable`；把匿名内部类对象放进静态集合；“双括号初始化” `new HashMap<>() {{ put(...); }}` 会生成匿名子类并持有外部对象。
+- **避免方法**：
+  1. 不需要访问外部类实例时，改用**静态内部类**；
+  2. 确实需要外部对象时，静态内部类 + `WeakReference` 持有外部对象；
+  3. 在合适时机注销监听器、取消任务。
+- 补充：**JDK 18 起**，javac 对没有使用外部类实例的内部类会省略 `this$0` 字段（JDK-8271623），但不能依赖这一点：只要内部类中用到了外部类的实例成员，就仍然会持有引用。
+
+### Q21：内部类可以访问外部类的 private 成员，原理是什么？【中频】
+
+- 内部类编译后是独立的 class 文件（如 `Outer$Inner.class`、`Outer$1.class`），在 JVM 看来是两个不同的类。
+- **JDK 11 之前**：编译器在外部类中生成包级访问的合成方法（`access$000` 这类 synthetic 方法），内部类通过调用它们来读写私有成员。
+- **JDK 11 起**（JEP 181，Nest-Based Access Control）：引入“嵌套类（nestmates）”概念，class 文件中记录 `NestHost` / `NestMembers` 属性，JVM 直接允许同一个嵌套组内的类互相访问私有成员，不再需要合成访问方法。
+
+### （六）Lambda 与函数式接口
+
+### Q22：什么是函数式接口？和 Lambda 有什么关系？【高频】
+
+- **函数式接口**：**有且只有一个抽象方法**的接口（`default` 方法、`static` 方法，以及与 `Object` 中 `public` 方法同签名的抽象方法如 `equals` 都不计入）。例如 `Runnable`、`Comparator`、`Callable`。
+- `@FunctionalInterface`（JDK 8）是可选的，加上后编译器会校验是否满足条件。
+- **关系**：Lambda 表达式（JDK 8）本质上就是函数式接口的一个实例，**只能赋值给函数式接口类型**。可以把 Lambda 理解成“只有一个方法的匿名内部类”的简写。
+- `java.util.function` 包中的四大核心函数式接口：
+
+| 接口 | 抽象方法 | 说明 |
+| --- | --- | --- |
+| `Consumer<T>` | `void accept(T t)` | 消费型 |
+| `Supplier<T>` | `T get()` | 供给型 |
+| `Function<T, R>` | `R apply(T t)` | 函数型 |
+| `Predicate<T>` | `boolean test(T t)` | 断言型 |
+
+```java
+// 匿名内部类
+Comparator<String> c1 = new Comparator<String>() {
+    @Override
+    public int compare(String a, String b) { return a.length() - b.length(); }
+};
+// Lambda
+Comparator<String> c2 = (a, b) -> a.length() - b.length();
+// 方法引用
+Comparator<String> c3 = Comparator.comparingInt(String::length);
+```
+
+### Q23：Lambda 和匿名内部类有什么区别？【中频】
+
+| 对比项 | 匿名内部类 | Lambda |
+| --- | --- | --- |
+| 适用类型 | 接口、抽象类、普通类都可以 | **只能**是函数式接口 |
+| 编译产物 | 生成独立的 `外部类$1.class` 文件 | 不生成单独的 class 文件，方法体被编译成外部类中的私有方法（`lambda$main$0`），运行时通过 `invokedynamic` + `LambdaMetafactory` 动态生成实现类 |
+| `this` 含义 | 指匿名内部类对象自身 | 指**外部类**对象（Lambda 没有自己的 `this`） |
+| 访问局部变量 | 必须是 final / 事实上 final | 同样必须是 final / 事实上 final |
+| 是否持有外部引用 | 在实例方法中创建时通常持有外部对象（见 Q20） | 只有用到外部实例成员（或 `this`）时才捕获 |
+| 状态 | 可以有自己的字段、多个方法 | 没有字段，只有一个方法体 |
+
+### Q24：为什么 main 方法是 public static void？main 方法可以重载吗？【中频】
+
+- `public`：JVM 在类外部调用它；`static`：调用时还没有对象，JVM 直接通过类名调用；`void`：返回值对 JVM 没有意义，退出码通过 `System.exit(int)` 指定；`String[] args`：接收命令行参数（详见上文第三节）。
+- `main` 方法**可以重载**，但 JVM 只把 `public static void main(String[] args)`（或 `String... args`）作为程序入口。
+- 补充：**JDK 21 起**以预览特性引入“实例 main 方法”（JEP 445），允许省略 `public static` 和参数，经过多轮预览后在 **JDK 25 正式发布**（JEP 512）。传统写法仍然是面试的标准答案。
 
 ---
 

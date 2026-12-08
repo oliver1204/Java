@@ -467,6 +467,99 @@ public static void main(String[] args) {
 
 ---
 
+## 面试重点
+
+> 小项目在面试中通常以“介绍一下你做过的项目”的形式出现，面试官会顺着项目追问设计思路、数据结构和可扩展性。下面结合本项目总结常见问题，不局限于课程源码。频率标注：【高频】几乎必问，【中频】常见追问。
+
+### Q1：介绍一下这个项目的整体架构，各层的职责是什么？和 MVC 是什么关系？【高频】
+
+- 分层与职责详见上文第 2 节：`HouseView`（界面层）→ `HouseService`（业务层）→ `House`（实体/数据），`Utility` 为工具类，`HouseRentApp` 为入口。
+- 与 **MVC** 的对应关系：
+
+| MVC | 含义 | 本项目 |
+| --- | --- | --- |
+| Model（模型） | 数据与业务逻辑 | `House`（实体）+ `HouseService`（业务与数据存储） |
+| View（视图） | 展示数据、与用户交互 | `HouseView` 中打印菜单、列表的部分 |
+| Controller（控制器） | 接收输入、调度模型、选择视图 | `HouseView` 中 `switch` 分发菜单选项的部分（本项目 V 和 C 合在一个类中） |
+
+- 实际 Java Web 后端常见的分层是 **Controller → Service → DAO（Mapper）→ 数据库**，实体类（Entity/POJO）贯穿各层。可以这样回答：本项目的 `HouseService` 同时承担了 Service 和 DAO 的职责（既有业务逻辑又直接操作数组），如果做成正式项目，应把“数据存取”抽成独立的 `HouseDao`。
+
+### Q2：为什么要分层？什么是高内聚、低耦合？【高频】
+
+- **高内聚**：一个模块（类）只负责一类紧密相关的职责，如 `HouseService` 只管房屋数据的增删改查，不负责打印菜单。
+- **低耦合**：模块之间依赖尽量少、尽量通过稳定的接口交互，如 `HouseView` 只调用 `houseService.add(house)` 并根据返回的 `boolean` 提示结果，不关心数据存在数组里还是数据库里。
+- 分层的收益：
+  1. **职责单一**，代码易读、易定位问题（对应“单一职责原则”）；
+  2. **便于修改和替换**：把控制台界面换成 Web 页面只需改 view 层，把数组换成数据库只需改 service/dao 层；
+  3. **便于复用和测试**：service 层不依赖控制台，可以单独写单元测试；
+  4. **便于分工协作**。
+- 进一步解耦的做法：为业务层定义接口 `HouseService`，实现类 `HouseServiceArrayImpl`，view 依赖接口而非具体实现（**依赖倒置原则**）；在 Spring 中再通过依赖注入（IoC/DI）由容器装配，view 中不必自己 `new`。
+
+### Q3：项目里用数组存数据有什么问题？为什么实际开发更多用 `ArrayList`？`ArrayList` 是怎么扩容的？【高频】
+
+数组的问题：容量固定（本项目 `new HouseService(2)` 只能再加 1 条，见上文第 8 节易错点 8），扩容、删除时元素移动都要自己写，还要额外维护 `houseNums` 记录有效个数。
+
+| 对比项 | 数组 `House[]` | `ArrayList<House>` |
+| --- | --- | --- |
+| 容量 | 创建时固定 | 自动扩容 |
+| 元素个数 | 需自己维护（`houseNums`） | `size()` |
+| 增删 | 自己写移动、置 `null` 逻辑 | `add` / `remove` 内部用 `System.arraycopy` 完成 |
+| 类型 | 可存基本类型 | 只能存对象（基本类型需包装类），支持泛型 |
+| 性能 | 略优，无额外开销 | 底层也是数组（`Object[] elementData`），随机访问同样 O(1) |
+
+`ArrayList` 扩容机制（以 **JDK 8** 为例）：
+
+1. `new ArrayList<>()` 时底层是一个**空数组**，第一次 `add` 时才扩容到默认容量 **10**（懒加载）；
+2. 容量不足时扩容为原来的 **1.5 倍**：`newCapacity = oldCapacity + (oldCapacity >> 1)`；
+3. 扩容通过 `Arrays.copyOf` 创建新数组并拷贝旧数据，代价是 O(n)，所以已知数据量时最好用 `new ArrayList<>(初始容量)` 预分配。
+
+这正是本项目“数组扩容思路”（新建大数组 + 拷贝 + 改引用）的工业级实现。
+
+### Q4：删除房屋的时间复杂度是多少？如何优化查找和删除？【中频】
+
+- 本项目 `del`（详见上文第 4.5 节）：先遍历查找下标 O(n)，再把后续元素前移 O(n)，整体 **O(n)**；`findById` 也是 O(n)。`ArrayList.remove(index)` 同样需要移动元素，也是 O(n)。
+- 优化思路：
+  1. **按 id 频繁查找/删除** → 用 `HashMap<Integer, House>`，以 id 为 key，查找、删除平均 **O(1)**；需要保持插入顺序可用 `LinkedHashMap`。
+  2. 如果不要求有效元素连续、可以打乱顺序，可把**最后一个元素移到被删位置**，删除移动部分降为 O(1)。
+  3. `LinkedList` 删除节点本身是 O(1)，但按 id 定位节点仍需 O(n)，并不能真正解决问题。
+- 追问：在 `for-each` 遍历 `ArrayList` 时调用 `list.remove()` 会抛 `ConcurrentModificationException`（fail-fast 机制），应使用 `Iterator.remove()` 或 `list.removeIf(h -> h.getId() == id)`（JDK 8 起）。
+
+### Q5：现在数据存在内存里，程序一退出就丢失。如何做持久化？【高频】
+
+由易到难的几种方案：
+
+1. **文件**：退出时把数据写入文本文件（如 CSV、JSON），启动时读回；或让 `House` 实现 `Serializable`，用 `ObjectOutputStream` / `ObjectInputStream` 序列化整个集合（IO 流在后续章节学习）。
+2. **数据库**（正式做法）：建 `house` 表，id 列使用数据库**自增主键**取代 `idCounter`；通过 **JDBC**（或 `JdbcTemplate`、MyBatis 等框架）实现 CRUD。
+3. 结构上新增 **DAO 层**：`HouseDao` 负责 SQL/文件操作，`HouseService` 调用 `HouseDao` 并处理业务规则。由于分层，view 层**一行都不用改**——这正是分层的价值（可呼应 Q2）。
+
+补充：若改成多用户同时访问（如 Web 版），内存中的数组和 `idCounter++` 都**不是线程安全的**，需要加锁、使用 `AtomicInteger`，或直接交给数据库的事务与自增主键处理。
+
+### Q6：项目是如何做输入校验的？校验应该放在哪一层？【中频】
+
+- 本项目由 `Utility` 统一处理（详见上文第 6 节）：`readKeyBoard(limit, blankReturn)` 用 `for(;;)` 循环读取，长度不合法或格式错误（如 `readInt` 中捕获 `NumberFormatException`）就提示重新输入，直到合法为止；`readConfirmSelection()` 只接受 Y/N。
+- 好处：校验逻辑集中、复用，view 层各功能不必重复写。
+- 追问“校验放在哪一层”：
+  1. **界面层**做格式校验（非空、长度、数字格式），提升用户体验；
+  2. **业务层**必须做业务规则校验（如租金不能为负、状态只能是“已出租/未出租”），因为业务层可能被其他入口调用，**不能只依赖界面层校验**（Web 开发中称为“前端校验不可信，后端必须再校验”）；
+  3. 数据库层用约束（非空、唯一、长度）兜底。
+
+### Q7：如果要新增功能（如按区域查询、按租金排序、分页显示），你会怎么扩展？【中频】
+
+- 按分层“成对新增”：view 层增加菜单项和对应方法（接收输入、显示结果），service 层增加业务方法（如 `List<House> findByAddress(String address)`），**不修改已有功能的代码**，符合**开闭原则**（对扩展开放、对修改关闭）。
+- 实现示例思路：
+  - 按区域查询：遍历过滤，或 JDK 8 起用 Stream：`list.stream().filter(h -> h.getAddress().equals(addr)).collect(Collectors.toList())`；
+  - 按租金排序：`list.sort(Comparator.comparingInt(House::getRent))`（JDK 8 起）；
+  - 分页：根据页码和每页条数计算起止下标，`subList(from, to)`；数据库中用 `LIMIT offset, size`（MySQL）。
+- 菜单分支越来越多时，可以把每个菜单项抽象成命令对象，用 `Map<Character, Runnable>` 代替冗长的 `switch`。
+
+### Q8：`findById` 直接返回数组中对象的引用，修改功能利用了这一点，这样有什么隐患？【中频】
+
+- 现状（详见上文第 5.5 节）：view 拿到 `findById` 返回的引用后直接调 setter 修改，因为引用指向的就是数组中的同一个对象，所以修改立即生效。
+- 隐患：view 层**绕过了 service 层直接修改数据**，业务校验无法集中执行，也违背了“view 只负责交互、service 负责数据操作”的分层约定；一旦改成数据库存储，修改内存对象并不会写回数据库。
+- 改进：service 提供 `boolean update(House house)` 方法，由 service 完成校验与保存；对外返回数据时可以返回**副本**（防御性拷贝），或让实体对外只读。
+
+---
+
 ## 9. 本章重点回顾
 
 - [ ] 能画出 `HouseRentApp → HouseView → HouseService → House` 以及 `Utility` 的分层调用关系，说清各层职责。

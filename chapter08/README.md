@@ -22,6 +22,7 @@
 12. [项目一：零钱通](#12-项目一零钱通)
 13. [项目二：房屋出租系统](#13-项目二房屋出租系统)
 14. [课后作业](#14-课后作业)
+- [面试重点](#面试重点)
 15. [本章重点回顾](#15-本章重点回顾)
 
 ---
@@ -1014,6 +1015,336 @@ new Demo("john").test();  // john → Jack
 **Homework08 余额推演**（`SavingsAccount(1000)`）：存 100 ×3 → 1300（免费，count 变为 0）；再存 100 → 1399（扣 1 元）；`earnMonthlyInterest()` → count 重置为 3，余额 1399 + 13.99 = 1412.99；取 100 ×3 免费 → 1112.99；再存 100 → 1211.99。
 
 示例代码：`homework/` 目录（`homework5/`、`homework13/` 为子包）
+
+---
+
+## 面试重点
+
+> 本模块汇总与本章主题（封装、继承、多态、`Object`）相关的常见 Java 面试题，不局限于课程源码。前文已详细讲过的内容只给结论并注明“详见上文第 X 节”。频率标注：【高频】几乎必问，【中频】常见追问。
+
+### 一、面向对象基础与设计
+
+### Q1：面向对象的三大特性是什么？分别解决什么问题？【高频】
+
+- **封装**：把数据（属性）和操作数据的方法绑定在一起，隐藏内部实现，只暴露必要接口（`private` 属性 + 公共 getter/setter）。好处：数据安全（setter 可校验）、调用者不必关心实现、内部改动不影响外部。详见上文第 3 节。
+- **继承**：子类复用父类的属性和方法，并可扩展、重写。解决代码复用，也是多态的前提。Java 类是单继承（`extends` 只能一个），接口可以多实现。详见上文第 4 节。
+- **多态**：同一引用类型、同一方法调用，因运行时实际对象不同而表现不同（父类引用指向子类对象 + 方法重写 + 动态绑定）。提高扩展性：新增子类不用改调用方代码。详见上文第 7、8 节。
+- 有些面试官会说“四大特性”，额外加上**抽象**（提取共性形成抽象类/接口，只关注“做什么”而不关注“怎么做”）。
+
+### Q2：继承和组合（has-a）有什么区别？为什么说“组合优于继承”？【中频】
+
+| 对比项 | 继承（is-a） | 组合（has-a） |
+| --- | --- | --- |
+| 关系 | `Cat extends Animal`，猫是一种动物 | `Car` 持有一个 `Engine` 成员 |
+| 耦合 | 强耦合，子类依赖父类实现细节（“白盒复用”） | 弱耦合，只依赖被组合对象的公开接口（“黑盒复用”） |
+| 灵活性 | 编译期确定，不能运行时更换父类 | 可以运行时替换成员对象（如注入不同实现） |
+| 风险 | 父类修改可能悄悄破坏子类（脆弱基类问题），打破封装 | 封装性好 |
+
+- 结论：只有真正满足 is-a 且父类是为继承而设计的时候才用继承；仅为了“复用几行代码”应优先用组合（《Effective Java》条目“复合优先于继承”）。
+
+### Q3：Java 为什么只支持类的单继承？【中频】
+
+- 为了避免多继承的**菱形继承问题**：若 `C` 同时继承 `A`、`B`，而 `A`、`B` 都有同签名的方法 `m()`，`C` 调用 `m()` 时无法确定用哪一个，属性也会有多份。
+- Java 用“**单继承类 + 多实现接口**”来弥补。JDK 8 起接口可以有 `default` 方法，若一个类实现的两个接口有同签名的默认方法，编译器会强制该类**自己重写**这个方法（可用 `A.super.m()` 指定调用哪个），从而规避二义性。
+
+### Q4：四种访问修饰符的范围？`protected` 有什么容易忽略的细节？【高频】
+
+范围表详见上文第 2.2 节（`public` > `protected` > 默认 > `private`）。补充几个面试细节：
+
+1. 顶层类只能用 `public` 或默认修饰；内部类四种都可以用。
+2. `protected` = 同包可访问 + **不同包的子类**可访问。但不同包的子类只能通过**继承来的方式**（`this.x`、`super.x` 或子类类型的引用）访问，**不能**通过父类类型的引用访问：
+
+```java
+package b;
+public class Son extends a.Father {           // Father 中有 protected int x;
+    void test(a.Father f, Son s) {
+        System.out.println(this.x);   // OK
+        System.out.println(s.x);      // OK
+        System.out.println(f.x);      // 编译错误：不同包，不能通过父类引用访问 protected 成员
+    }
+}
+```
+
+3. 重写时子类不能缩小访问权限（详见上文第 6.2 节），因此父类 `public` 方法被重写后也必须是 `public`。
+
+### 二、构造器、this / super 与初始化顺序
+
+### Q5：构造器能被重写（override）吗？能被重载吗？能是 private 吗？【高频】
+
+- **不能被重写**：构造器不会被继承（构造器名必须与类名相同，子类不可能有与父类同名的构造器），因此不存在重写。
+- **可以重载**：同一个类中可以有多个参数列表不同的构造器，彼此用 `this(...)` 调用。
+- **可以是 `private`**：典型用途是单例模式、工具类（禁止外部 `new`）。注意：如果一个类只有 `private` 构造器，它就不能被其他类继承（子类构造器无法调用 `super()`，嵌套类除外）。
+- 子类构造器第一行默认隐含 `super()`，父类没有无参构造器时必须显式 `super(参数)`，详见上文第 4.3 节。
+
+### Q6：`this` 和 `super` 的区别？使用上有哪些限制？【中频】
+
+对比表详见上文第 5.4 节。常见追问：
+
+1. `this()` 和 `super()` 都必须放在构造器第一行，所以**不能同时出现**在同一个构造器中（但 `this()` 调用到的那个构造器里会有 `super()`，父类最终一定会被初始化）。
+2. `this`、`super` 都**不能在 `static` 方法/静态代码块中使用**，因为静态上下文中没有“当前对象”。
+3. `super` 不是一个独立的对象引用，不能单独使用：`return super;`、`System.out.println(super);` 都编译错误；而 `this` 可以作为返回值或参数传递。
+
+### Q7：创建子类对象时，父子类各部分的初始化顺序是怎样的？【高频】
+
+```java
+class Father {
+    static { System.out.println("1 父类静态代码块"); }
+    { System.out.println("3 父类普通代码块"); }
+    Father() { System.out.println("4 父类构造器"); }
+}
+class Son extends Father {
+    static { System.out.println("2 子类静态代码块"); }
+    { System.out.println("5 子类普通代码块"); }
+    Son() { System.out.println("6 子类构造器"); }
+}
+new Son();   // 依次输出 1 2 3 4 5 6；再 new Son() 一次只输出 3 4 5 6
+```
+
+1. **类加载阶段**（只执行一次）：父类静态变量初始化和静态代码块 → 子类静态变量初始化和静态代码块（同级按书写顺序）。
+2. **创建对象阶段**（每次 `new` 都执行）：父类实例变量显式初始化和普通代码块 → 父类构造器体 → 子类实例变量显式初始化和普通代码块 → 子类构造器体。
+3. 本质：编译器把“实例变量显式初始化 + 普通代码块”放到每个构造器中 `super(...)` 调用**之后**、构造器原有代码之前（以 `this(...)` 开头的构造器除外，避免重复执行）。（静态代码块与普通代码块在第 10 章详细讲解。）
+
+### Q8：在父类构造器中调用可被重写的方法会有什么问题？【中频】
+
+由于动态绑定，父类构造器中调用的方法会执行**子类重写版本**，而此时子类的实例变量**还没有显式初始化**（仍是默认值）：
+
+```java
+class Base {
+    Base() { show(); }
+    void show() { }
+}
+class Sub extends Base {
+    int x = 10;
+    String s = "hi";
+    @Override void show() { System.out.println(x + " " + s); }
+}
+new Sub();   // 输出：0 null（而不是 10 hi）
+```
+
+- 原因：`Sub()` 先执行 `super()`，此时 `x = 10`、`s = "hi"` 尚未执行。
+- 建议：构造器中不要调用可被重写的方法（可调用 `private`、`final` 或 `static` 方法）。
+
+### 三、重载与重写
+
+### Q9：重载和重写的区别？除了上文对比表，还有哪些要点？【高频】
+
+基础对比表详见上文第 6.4 节。面试加分点：
+
+1. **绑定时机不同**：重载在**编译期**根据参数的**静态类型（编译类型）**选定方法（静态分派）；重写在**运行期**根据对象的**运行类型**选定方法（动态分派）。重载是“编译时多态”，重写是“运行时多态”。
+
+```java
+static void f(Object o) { System.out.println("Object"); }
+static void f(String s) { System.out.println("String"); }
+Object o = "abc";
+f(o);   // 输出 Object：重载看参数的编译类型，而不是运行类型
+```
+
+2. **仅返回类型不同不构成重载**，会编译错误（调用时无法区分）。
+3. **重写的异常规则**：子类重写方法**不能抛出比父类更宽泛的受检异常**（可以不抛、抛更小的或抛任意运行时异常）。
+4. **协变返回类型**（JDK 5 起）：重写方法的返回类型可以是父类方法返回类型的子类，仅限引用类型；基本类型必须完全相同。
+5. 建议所有重写方法都加 `@Override`，让编译器帮你检查（例如误把 `equals(Object)` 写成 `equals(Person)` 就成了重载，见上文第 10.2 节）。
+
+### Q10：`static` 方法能被重写吗？【高频】
+
+- **不能**。子类定义与父类同签名的静态方法，叫做**隐藏（hiding）**，不是重写。静态方法属于类，调用在编译期就按**编译类型**确定，没有动态绑定：
+
+```java
+class Father { static void hi() { System.out.println("Father"); } }
+class Son extends Father { static void hi() { System.out.println("Son"); } }
+Father f = new Son();
+f.hi();   // 输出 Father（按编译类型调用；建议用类名调用静态方法）
+```
+
+- 在子类静态方法上加 `@Override` 会**编译错误**。
+- 子类用**实例方法**去“覆盖”父类静态方法，或用**静态方法**去“覆盖”父类实例方法，都会**编译错误**。
+
+### Q11：`private` 方法、`final` 方法能被重写吗？【中频】
+
+- **`private` 方法不能被重写**：子类看不到父类的私有方法，子类写同签名的方法只是一个**全新的方法**，与父类无关，也不参与动态绑定：
+
+```java
+class A {
+    private void m() { System.out.println("A.m"); }
+    public void call() { m(); }
+}
+class B extends A {
+    public void m() { System.out.println("B.m"); }   // 新方法，不是重写（加 @Override 会报错）
+}
+new B().call();   // 输出 A.m
+```
+
+- **`final` 方法不能被重写**，否则编译错误；`final` 类不能被继承（如 `String`）。
+- 总结：`static`、`private`、`final` 方法和构造器都不参与运行时多态，它们的调用目标在编译期/类加载解析阶段就能确定。
+
+### Q12：什么是属性隐藏？父子类有同名属性时访问的是哪一个？【中频】
+
+- 子类声明了与父类同名的属性时，父类属性被**隐藏**（不是覆盖），子类对象中**两份属性同时存在**（内存布局详见上文第 4.5 节）。
+- **属性没有多态**：访问哪个属性由**编译类型**决定，哪里声明哪里使用（详见上文第 7.6、8 节）：
+
+```java
+class Father { String name = "father"; }
+class Son extends Father { String name = "son"; }
+Father f = new Son();
+System.out.println(f.name);            // father（看编译类型）
+System.out.println(((Son) f).name);    // son
+// 在 Son 内部可用 super.name 访问父类的 name
+```
+
+- 实践中应避免父子类同名属性（容易混淆），属性一般 `private` + getter，通过方法访问就能享受动态绑定。
+
+### 四、多态
+
+### Q13：什么是多态？实现多态的条件？【高频】
+
+- 定义：同一行为（方法调用）作用于不同对象产生不同的执行结果。
+- 两种形式：**编译时多态**（方法重载）和**运行时多态**（方法重写，通常说的多态指这个）。
+- 运行时多态的三个必要条件：
+  1. 有继承或接口实现关系；
+  2. 子类重写父类方法；
+  3. 父类（或接口）引用指向子类对象：`Animal a = new Dog();`。
+- 好处：调用方面向父类型编程，新增子类无需修改调用方代码（开闭原则），多态数组、多态参数就是典型应用（详见上文第 9 节）。
+
+### Q14：多态（动态绑定）在 JVM 层面是怎么实现的？【中频】
+
+- 规则层面：方法看运行类型，属性看编译类型，详见上文第 8 节。
+- 字节码层面：调用实例方法编译为 `invokevirtual`（接口方法为 `invokeinterface`），字节码中只记录了**编译类型中的方法符号引用**；运行时 JVM 根据操作数栈上对象的**实际类型**，从该类开始向上查找匹配的方法（这就是为什么执行到父类方法内部再调用方法，依然从运行类型开始找）。
+- 性能优化：HotSpot 为每个类维护**虚方法表（vtable）**（接口对应 itable），子类没有重写的方法表项指向父类实现，重写的指向自己的实现，查表即可定位，不必每次逐级搜索；JIT 还可能做内联等优化。
+- 静态方法（`invokestatic`）、构造器（`invokespecial`）、`private` 方法和 `final` 方法属于“非虚方法”，目标在编译期即可确定，不需要动态分派。
+
+### Q15：向下转型什么时候会抛 `ClassCastException`？如何避免？【高频】
+
+- 向下转型要求引用**实际指向的对象**是目标类型（或其子类），否则运行时抛 `ClassCastException`；两个无继承关系的类之间强转则直接**编译错误**。详见上文第 7.5 节。
+
+```java
+Animal a = new Cat();
+Dog d = (Dog) a;   // 编译通过，运行时 ClassCastException
+```
+
+- 避免方法：转型前先用 `instanceof` 判断（`instanceof` 判断的是**运行类型**，详见上文第 7.7 节）。
+- `null instanceof 任意类型` 结果为 `false`，所以 `instanceof` 自带判空。
+- **JDK 16 起**（JDK 14、15 为预览特性）支持 `instanceof` 模式匹配，判断与转型一步完成：
+
+```java
+if (a instanceof Cat c) {   // 判断成功时自动转型并绑定到变量 c
+    c.catchMouse();
+}
+```
+
+### 五、Object 类
+
+### Q16：`Object` 类有哪些方法？【高频】
+
+| 方法 | 说明 |
+| --- | --- |
+| `getClass()` | 返回运行时类的 `Class` 对象，`final`、`native` |
+| `hashCode()` | 返回哈希码，`native` |
+| `equals(Object)` | 默认比较地址（`this == obj`） |
+| `clone()` | `protected native`，浅拷贝；类需实现 `Cloneable` 接口，否则抛 `CloneNotSupportedException` |
+| `toString()` | 默认 `全类名@十六进制哈希值` |
+| `notify()` / `notifyAll()` | 唤醒在该对象监视器上等待的线程，`final` |
+| `wait()` / `wait(long)` / `wait(long, int)` | 让当前线程等待，必须在 `synchronized` 块中调用，`final` |
+| `finalize()` | 对象被回收前调用，JDK 9 起已废弃 |
+
+- 追问“为什么 `wait/notify` 定义在 `Object` 而不是 `Thread` 中？”——因为任何对象都可以作为锁（监视器），等待/唤醒是针对锁对象的。
+
+### Q17：`==` 和 `equals` 的区别？有哪些经典陷阱？【高频】
+
+基础区别详见上文第 10.1 节（`==` 比较值或地址；`equals` 默认比较地址，`String`/`Integer` 等重写后比较内容）。经典陷阱：
+
+```java
+Integer a = 127, b = 127;
+System.out.println(a == b);   // true：自动装箱调用 Integer.valueOf，-128~127 有缓存
+Integer c = 128, d = 128;
+System.out.println(c == d);   // false：超出缓存范围，是两个不同对象
+System.out.println(c.equals(d)); // true
+
+String s1 = "abc";
+String s2 = "abc";
+String s3 = new String("abc");
+System.out.println(s1 == s2); // true：字面量都指向字符串常量池中的同一对象
+System.out.println(s1 == s3); // false：new 在堆中创建了新对象
+```
+
+- 结论：**包装类、字符串比较内容一律用 `equals`**。`Integer` 缓存上限可通过 JVM 参数 `-XX:AutoBoxCacheMax` 调大；`Byte`、`Short`、`Long`、`Character`（0~127）也有缓存，`Float`、`Double` 没有。
+- `new Integer(...)` 从 JDK 9 起已废弃，推荐 `Integer.valueOf(...)`。
+- 防空指针写法：`"abc".equals(str)` 或 `Objects.equals(a, b)`（JDK 7 起）。
+
+### Q18：重写 `equals` 需要遵守哪些约定？用 `instanceof` 还是 `getClass()`？【中频】
+
+`equals` 约定（`Object` 文档规定）：
+
+1. **自反性**：`x.equals(x)` 为 `true`；
+2. **对称性**：`x.equals(y)` 为 `true` 当且仅当 `y.equals(x)` 为 `true`；
+3. **传递性**：`x.equals(y)`、`y.equals(z)` 为 `true`，则 `x.equals(z)` 为 `true`；
+4. **一致性**：对象未修改时，多次调用结果相同；
+5. **非空性**：`x.equals(null)` 为 `false`。
+
+类型判断的两种写法：
+
+- `instanceof`（上文第 10.2 节模板）：允许子类对象与父类对象相等。若子类增加了参与比较的属性并重写 `equals`，容易**破坏对称性**（父.equals(子) 为 true，子.equals(父) 为 false）。
+- `getClass() != obj.getClass()`：要求类型完全相同，满足对称性，但子类对象永远不等于父类对象。
+- 实践：类不打算被继承（或用 `final` 修饰）时两者都可以；IDEA 生成的 `equals` 默认用 `getClass()`。
+
+### Q19：为什么重写 `equals` 就必须重写 `hashCode`？【高频】
+
+- 因为 `HashMap`、`HashSet` 等哈希容器的查找流程是：**先用 `hashCode` 定位桶，再在桶内用 `equals` 比较**。
+- 如果只重写 `equals`，两个内容相同的对象 `equals` 为 `true`，但 `hashCode` 使用 `Object` 的默认实现，通常不同，会被放进不同的桶：
+
+```java
+Set<Person> set = new HashSet<>();
+set.add(new Person("jack", 20));
+set.add(new Person("jack", 20));
+System.out.println(set.size());   // 只重写 equals：2（去重失效）；同时重写 hashCode：1
+```
+
+- 同理 `map.get(new Person("jack", 20))` 会取不到之前放进去的值。
+- 正确写法：参与 `equals` 比较的属性也参与 `hashCode` 计算，如 `return Objects.hash(name, age);`（JDK 7 起）。另外，放入哈希容器后不要再修改参与计算的属性，否则对象会“丢失”在原来的桶里。
+- JDK 16 起的 `record` 会自动生成符合约定的 `equals`、`hashCode`、`toString`。
+
+### Q20：`hashCode` 的约定是什么？默认的 `hashCode` 就是对象地址吗？【中频】
+
+`hashCode` 约定：
+
+1. 同一次程序运行中，对象参与 `equals` 的信息未修改时，多次调用 `hashCode` 必须返回同一个整数（不同次运行可以不同）；
+2. **`equals` 相等 → `hashCode` 必须相等**；
+3. `equals` 不相等 → `hashCode` **不要求**不同（即允许哈希冲突），但尽量不同可以提高哈希表性能。
+
+反过来说：`hashCode` 相等，`equals` 不一定相等；`hashCode` 不等，`equals` 一定不等。
+
+默认 `hashCode` 是不是地址？
+
+- **不能等同于地址**（上文第 10.3 节也提到）。规范没有规定实现方式；以 HotSpot 为例，JDK 8 起默认使用线程局部的随机数算法（Marsaglia xor-shift）生成，第一次调用后存放在对象头的 Mark Word 中，之后保持不变。
+- 而且 GC 会移动对象，地址会变，但对象的 `hashCode` 不能变，这也说明它不可能直接就是当前地址。
+
+### Q21：`finalize` 方法为什么被废弃？用什么替代？【中频】
+
+- `finalize` 在 **JDK 9** 被标记为 `@Deprecated`，**JDK 18**（JEP 421）进一步标记为 `forRemoval = true`，计划未来移除。
+- 废弃原因：
+  1. **执行时机不确定**，甚至可能永远不执行（程序退出前不一定发生 GC），不能依赖它释放资源；
+  2. **性能差**：带 `finalize` 的对象至少要经历两次 GC 才能真正回收；
+  3. 可以在 `finalize` 中把 `this` 赋给外部引用，使对象“**复活**”，行为难以预测；
+  4. `finalize` 中抛出的异常会被忽略；存在“finalizer 攻击”等安全问题。
+- 替代方案：资源类实现 `AutoCloseable`，用 **try-with-resources**（JDK 7 起）显式及时关闭；兜底清理可用 `java.lang.ref.Cleaner`（JDK 9 起）。
+
+### 六、参数传递
+
+### Q22：Java 是值传递还是引用传递？【高频】
+
+- **Java 只有值传递**。基本类型传递的是值的副本；引用类型传递的是**引用（地址）的副本**。
+- 所以方法内**通过引用修改对象的属性**会影响外部对象（两个引用指向同一对象）；但在方法内**让形参指向新对象**，不会影响外部实参：
+
+```java
+static void change(Person p) {
+    p.name = "tom";        // 影响外部：修改的是同一个对象
+    p = new Person();      // 不影响外部：只是让形参这个副本指向了新对象
+    p.name = "smith";
+}
+Person p = new Person(); p.name = "jack";
+change(p);
+System.out.println(p.name);   // tom
+```
+
+- 经典证明：在 Java 中无法写出交换两个实参引用的 `swap(a, b)` 方法。
 
 ---
 

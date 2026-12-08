@@ -2,6 +2,7 @@ package com.hspedu.spring.test;
 
 import com.hspedu.spring.bean.Monster;
 import com.hspedu.spring.jdbctemplate.dao.MonsterDao;
+import org.junit.Test;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.support.ClassPathXmlApplicationContext;

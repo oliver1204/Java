@@ -1305,6 +1305,307 @@ System.out.println(set);           // 4 个
 
 ---
 
+## 面试重点
+
+> 本模块按主题汇总本章相关的常见 Java 集合面试题，标注【高频】/【中频】。源码细节上文已有的只做提炼，并注明“详见上文第 X 节”。如无特别说明，源码均以 JDK 8 为准。
+
+### （一）集合体系与 List
+
+### Q1：说一下 Java 集合框架的体系结构？【高频】
+
+- **`Collection`（单列）**：
+  - `List`（有序、可重复、有索引）：`ArrayList`（`Object[]`）、`LinkedList`（双向链表）、`Vector`（`Object[]`，线程安全）、`Stack`（继承 `Vector`）；
+  - `Set`（不重复）：`HashSet`（基于 `HashMap`）、`LinkedHashSet`（基于 `LinkedHashMap`，保持插入顺序）、`TreeSet`（基于 `TreeMap`，有序）；
+  - `Queue`/`Deque`：`LinkedList`、`ArrayDeque`、`PriorityQueue`（小顶堆）。
+- **`Map`（双列）**：`HashMap`、`LinkedHashMap`、`TreeMap`（红黑树）、`Hashtable`、`Properties`、`ConcurrentHashMap`。
+- 区分 `Collection`（接口）与 `Collections`（工具类，提供排序、同步包装、不可变包装等静态方法）。
+- 体系图见上文 1.2，开发选型见上文第十七节。
+
+### Q2：ArrayList 和 LinkedList 的区别？【高频】
+
+| | `ArrayList` | `LinkedList` |
+| --- | --- | --- |
+| 底层结构 | 动态数组 `Object[]` | 双向链表（JDK 6 为循环链表，JDK 7 起取消循环） |
+| 随机访问 `get(i)` | O(1)，实现了 `RandomAccess` 标记接口 | O(n)，需要从头或尾遍历（按 index 靠近哪端决定） |
+| 尾部插入 | 均摊 O(1)（偶尔扩容） | O(1) |
+| 中间/头部插入删除 | O(n)，要 `System.arraycopy` 移动元素 | 定位 O(n) + 修改指针 O(1) |
+| 内存占用 | 紧凑，尾部可能有预留空间 | 每个结点额外存 `prev`、`next` 两个引用，开销大 |
+| 其他 | CPU 缓存友好 | 还实现了 `Deque`，可当队列/栈使用 |
+
+- 结论：绝大多数场景用 `ArrayList`。`LinkedList` 理论上“增删快”，但定位结点本身就要 O(n)，且缓存不友好，实际中往往仍不如 `ArrayList`。需要队列/栈时更推荐 `ArrayDeque`。
+- 两者都**线程不安全**。
+
+### Q3：ArrayList 的扩容机制？【高频】
+
+（源码流程详见上文 4.2）
+
+- 无参构造：JDK 7 之后（JDK 8 为准）初始为空数组 `DEFAULTCAPACITY_EMPTY_ELEMENTDATA`，**第一次 `add` 时才扩容到 10**（懒加载）；JDK 6 无参构造直接创建长度 10 的数组。
+- 扩容：`newCapacity = oldCapacity + (oldCapacity >> 1)`，即 **1.5 倍**；若仍不够则直接用所需最小容量；超过 `MAX_ARRAY_SIZE`（`Integer.MAX_VALUE - 8`）时进入 `hugeCapacity` 处理。JDK 6 的公式是 `oldCapacity * 3 / 2 + 1`。
+- 扩容通过 `Arrays.copyOf`（底层 `System.arraycopy`）复制到新数组，开销较大，所以**能预估数据量时应指定初始容量**，或调用 `ensureCapacity`。
+- 删除元素不会自动缩容，可调用 `trimToSize()`。
+- 为什么是 1.5 倍：位运算快；扩得太小会频繁扩容，扩得太大浪费空间，1.5 倍是折中。
+- `elementData` 用 `transient` 修饰：数组往往有空位，`ArrayList` 自己实现了 `writeObject`/`readObject`，只序列化实际存在的 `size` 个元素。
+
+### Q4：如何得到线程安全的 List？Vector、synchronizedList、CopyOnWriteArrayList 有何区别？【高频】
+
+| | `Vector` | `Collections.synchronizedList(list)` | `CopyOnWriteArrayList`（JUC） |
+| --- | --- | --- | --- |
+| 实现方式 | 方法上加 `synchronized` | 包装类，每个方法内 `synchronized (mutex)` | 写时复制：写操作加锁并复制一份新数组，改完后替换引用 |
+| 读性能 | 加锁 | 加锁 | **读不加锁**，非常快 |
+| 写性能 | 加锁 | 加锁 | 每次写都复制整个数组，**开销大** |
+| 迭代 | fail-fast | fail-fast，**迭代时需手动 `synchronized (list)`** | 迭代基于快照，不会抛 `ConcurrentModificationException`，但看不到迭代开始后的修改；迭代器不支持 `remove` |
+| 适用 | 遗留类，不推荐 | 读写比较均衡 | **读多写少**（如监听器列表、配置、黑白名单） |
+
+- `CopyOnWriteArrayList` 的写锁：JDK 8 使用 `ReentrantLock`，较新版本（如 JDK 11、17）改为对一个 `lock` 对象使用 `synchronized`；数组用 `volatile` 修饰保证可见性。
+- 缺点：内存占用翻倍、只能保证**最终一致性**（读可能读到旧数据）。
+
+### Q5：什么是 fail-fast？ConcurrentModificationException 是怎么产生的？【高频】
+
+- `ArrayList`、`HashMap` 等非线程安全集合内部维护了一个 `modCount`，每次**结构性修改**（`add`、`remove`、`clear` 等，不包括 `set`）都会 `modCount++`。
+- 创建迭代器时记录 `expectedModCount = modCount`；迭代器每次 `next()`（以及 `remove()`）都会调用 `checkForComodification()`，发现 `modCount != expectedModCount` 就抛出 `ConcurrentModificationException`。
+- 场景：单线程中“边用增强 for 遍历边调用集合的 `remove`”；或多线程一个遍历一个修改。
+- fail-fast 只是**尽力而为**的错误检测机制，不能依赖它保证并发正确性。
+
+经典题：增强 for 中删除**倒数第二个**元素不会抛异常：
+
+```java
+List<String> list = new ArrayList<>(Arrays.asList("a", "b", "c"));
+for (String s : list) {
+    if ("b".equals(s)) list.remove(s);  // 删除后 size = 2，此时 cursor = 2
+}                                       // hasNext() 判断 cursor != size 为 false，直接结束循环，不会再调用 next()
+System.out.println(list);               // [a, c]，没有异常（但 "c" 也没被遍历到）
+// 若删除 "a" 或 "c" 则会抛出 ConcurrentModificationException
+```
+
+### Q6：什么是 fail-safe？【中频】
+
+- `java.util.concurrent` 包下的集合（`CopyOnWriteArrayList`、`ConcurrentHashMap` 等）在遍历时允许并发修改，**不会抛** `ConcurrentModificationException`。
+- 实现方式：
+  - `CopyOnWriteArrayList`：迭代器持有创建时数组的**快照**；
+  - `ConcurrentHashMap`：迭代器是**弱一致性**（weakly consistent）的，能反映部分修改，但不保证看到最新状态。
+- 代价：快照方式要额外复制内存，且遍历不到迭代开始后的修改。
+
+### Q7：遍历集合时如何正确删除元素？【高频】
+
+```java
+// 1. 迭代器的 remove（会同步 expectedModCount）
+Iterator<String> it = list.iterator();
+while (it.hasNext()) {
+    if ("b".equals(it.next())) it.remove();
+}
+// 2. JDK 8 removeIf（推荐，内部同样安全处理）
+list.removeIf(s -> "b".equals(s));
+// 3. 普通 for 倒序遍历按索引删除（正序删除会跳过元素）
+for (int i = list.size() - 1; i >= 0; i--) {
+    if ("b".equals(list.get(i))) list.remove(i);
+}
+// 4. Stream 过滤生成新集合
+List<String> res = list.stream().filter(s -> !"b".equals(s)).collect(Collectors.toList());
+```
+
+- 错误做法：增强 for 中调用 `list.remove()`；正序普通 for 中 `remove(i)` 而不 `i--`（会漏掉相邻元素）。
+- 另一个小坑：`List<Integer>` 调用 `remove(1)` 是按**索引**删除，按值删除要写 `remove(Integer.valueOf(1))`。
+
+### Q8：Iterator 和 ListIterator 的区别？【中频】
+
+| | `Iterator` | `ListIterator` |
+| --- | --- | --- |
+| 适用范围 | 所有 `Collection` | 只有 `List` |
+| 遍历方向 | 只能向后（`hasNext`/`next`） | 双向（还有 `hasPrevious`/`previous`） |
+| 修改能力 | 只能 `remove` | `remove`、`set`、`add` |
+| 索引 | 无 | `nextIndex()`/`previousIndex()` |
+| 获取方式 | `iterator()` | `listIterator()`、`listIterator(int index)` 可从指定位置开始 |
+
+### （二）HashMap
+
+### Q9：HashMap 的底层数据结构？JDK 7 和 JDK 8 有什么区别？【高频】
+
+| | JDK 7 | JDK 8 |
+| --- | --- | --- |
+| 结构 | 数组 + 链表 | 数组 + 链表 + **红黑树** |
+| 结点类型 | `Entry` | `Node`（树结点 `TreeNode`） |
+| 链表插入方式 | **头插法** | **尾插法** |
+| hash 扰动 | 多次移位和异或（4 次位运算 + 5 次异或） | 1 次：`h ^ (h >>> 16)` |
+| 扩容时机 | 先判断扩容再插入 | 先插入再判断是否扩容 |
+| 扩容迁移 | 每个元素重新计算索引 | 高低位拆分，`(e.hash & oldCap) == 0` 则位置不变，否则为“原位置 + oldCap” |
+| 最坏查询复杂度 | O(n) | 树化后 O(log n) |
+
+### Q10：HashMap 的 put 流程？【高频】
+
+（源码逐行分析详见上文 8.4）
+
+1. 计算 `hash(key)`：`(key == null) ? 0 : (h = key.hashCode()) ^ (h >>> 16)`；
+2. `table` 为空则 `resize()` 初始化（默认容量 16，阈值 12）；
+3. 根据 `(n - 1) & hash` 定位桶，桶为空则直接放入新 `Node`；
+4. 桶不为空：
+   - 首结点 `hash` 相等且 key 相同（`==` 或 `equals`）→ 记下该结点，稍后覆盖 value；
+   - 首结点是 `TreeNode` → 调用 `putTreeVal` 按红黑树插入；
+   - 否则遍历链表：找到相同 key 则覆盖；遍历到尾部则**尾插**新结点，若链表长度达到树化阈值则调用 `treeifyBin`；
+5. 若是覆盖，返回旧 value（且不增加 `modCount`）；
+6. 新增结点则 `++modCount`，`++size > threshold` 时 `resize()` 扩容。
+
+### Q11：hash 方法中为什么要 `h ^ (h >>> 16)`（扰动函数）？【高频】
+
+- 计算索引用的是 `(n - 1) & hash`，表长较小时只有 hash 的**低几位**参与运算，高位完全被忽略，若多个 key 的 hashCode 只在高位不同，就会大量冲突。
+- `h >>> 16` 把高 16 位移到低位，再与原值异或，让**高位也参与到索引计算**中，使分布更均匀；而且只有一次移位和一次异或，开销很小（JDK 7 扰动了 4 次，JDK 8 认为一次就够了）。
+
+### Q12：为什么 HashMap 的容量必须是 2 的幂？【高频】
+
+1. **用位运算代替取模**：当 `n` 是 2 的幂时，`(n - 1) & hash` 等价于 `hash % n`，但位运算快得多；
+2. **分布均匀**：`n - 1` 的二进制低位全是 1（如 15 = `1111`），hash 的每一位都能影响结果；若 `n - 1` 某位为 0，那一位对应的桶永远用不上；
+3. **扩容迁移方便**：容量翻倍后，`n - 1` 只多出一个高位 1，元素的新位置只取决于 `hash & oldCap` 这一位：为 0 留在原位，为 1 移到 `原位置 + oldCap`，无需重新计算 hash。
+- 即使构造时传入非 2 的幂（如 `new HashMap<>(10)`），`tableSizeFor` 也会把它调整为大于等于该值的最小 2 的幂（16）。
+
+### Q13：负载因子为什么默认是 0.75？【高频】
+
+- 负载因子 = 阈值 / 容量，表示数组填满到什么程度就扩容，是**时间与空间的折中**（`HashMap` 源码注释原话：“the default load factor (.75) offers a good tradeoff between time and space costs”）：
+  - 太大（如 1）：空间利用率高，但冲突增多，链表/树变长，查询变慢；
+  - 太小（如 0.5）：冲突少，但频繁扩容、浪费空间。
+- 另外 `16 * 0.75 = 12`，容量为 2 的幂时阈值总是整数。
+- 注意：源码注释中的**泊松分布**（参数约 0.5）是在负载因子 0.75 的前提下，用来解释“链表长度达到 8 的概率极低（约千万分之六）”，从而说明**树化阈值取 8** 的原因；并不是推导出 0.75 的依据，很多资料把两者混为一谈。
+
+### Q14：为什么链表长度到 8 才树化、到 6 才退化？为什么还要求容量至少 64？【高频】
+
+- `TREEIFY_THRESHOLD = 8`：`TreeNode` 占用空间约是普通 `Node` 的 2 倍，链表短时遍历也很快，没必要用树。按泊松分布，正常 hashCode 下桶中结点达到 8 的概率极低，树化主要是为了应对**糟糕的 hashCode 或恶意构造的哈希碰撞攻击**，保证最坏情况 O(log n)。
+- `UNTREEIFY_THRESHOLD = 6`：扩容拆分树时，若拆出的结点数 ≤ 6 则退化为链表。8 和 6 之间留出缓冲区间，避免结点数在阈值附近反复增删导致**频繁树化/退化**。（删除结点时是否退化则由 `removeTreeNode` 根据树的形状判断，不严格是 6。）
+- `MIN_TREEIFY_CAPACITY = 64`：链表达到阈值时若 `table.length < 64`，`treeifyBin` 会**优先扩容**而不是树化。因为表小时冲突多半是容量不足造成的，扩容就能把链表拆散，比树化更划算（上文 8.5 有演示）。
+
+### Q15：HashMap 的扩容（resize）过程？JDK 8 做了什么优化？【高频】
+
+- 触发：`++size > threshold`；或链表达到 8 但表长不足 64。
+- 过程：新容量 = 旧容量 × 2，新阈值 = 旧阈值 × 2；创建新数组，把旧数组中的结点迁移过去。
+- JDK 8 **高低位拆分**：遍历每个桶，用 `(e.hash & oldCap) == 0` 把链表拆成“低位链表”（留在原索引 `j`）和“高位链表”（移到 `j + oldCap`），**保持原来的相对顺序**，不需要重新计算 hash；红黑树同样拆分，拆完结点数 ≤ 6 则退化为链表。
+- JDK 7 则是遍历每个结点重新计算 `indexFor`，并用头插法放入新数组，会**倒置**链表顺序。
+
+### Q16：JDK 7 中 HashMap 并发扩容为什么会出现死循环？【中频】
+
+- JDK 7 的 `transfer` 使用**头插法**迁移结点，迁移后链表顺序会倒置。
+- 两个线程同时扩容：线程 A 读到 `e = 1, next = 2` 后被挂起；线程 B 完成扩容，新链表变为 `2 → 1`；线程 A 恢复后继续按旧的 `next` 头插，就会出现 `1.next = 2` 且 `2.next = 1` 的**环形链表**。之后 `get` 一个落在该桶且不存在的 key 时，遍历链表陷入**死循环**，CPU 100%。
+- JDK 8 改为尾插法并保持顺序，解决了死循环，但 `HashMap` 依然**不是线程安全的**。
+
+### Q17：HashMap 线程不安全体现在哪里？【高频】
+
+1. **数据覆盖丢失**：两个线程 put 时都判断同一个桶为空，先后写入，后者覆盖前者（JDK 7、8 都有）；
+2. **`size` 不准确**：`++size` 不是原子操作；
+3. **JDK 7 扩容死循环**（见 Q16）、扩容过程中数据丢失；
+4. 迭代时其他线程修改会抛 `ConcurrentModificationException`。
+- 解决：使用 `ConcurrentHashMap`（推荐），或 `Collections.synchronizedMap`、`Hashtable`（性能差，不推荐）。
+
+### Q18：HashMap 的 key 可以为 null 吗？存在哪里？【中频】
+
+- `HashMap` 允许**一个** `null` key 和多个 `null` value。`hash(null)` 返回 0，所以 `null` key 固定放在 **`table[0]`** 桶中（JDK 7 中有专门的 `putForNullKey` 方法）。
+- `Hashtable`、`ConcurrentHashMap` 的 key 和 value 都**不允许** `null`，否则抛 `NullPointerException`；`TreeMap` 在使用自然排序时 key 也不能为 `null`。
+
+### Q19：为什么推荐用不可变对象（如 String、Integer）作为 HashMap 的 key？【高频】
+
+- 结点的存放位置由 key 的 hash 决定，如果 key 放入后被修改、导致 `hashCode` 变化，之后再 `get`/`remove` 时会算出不同的位置，**找不到原来的结点**，造成内存泄漏和逻辑错误（上文作业 6 正是这个问题）。
+- `String`、`Integer` 不可变，`hashCode` 永远不变；`String` 还缓存了 hash 值，计算快；并且它们已经正确重写了 `equals` 和 `hashCode`。
+- 若用自定义对象作 key：必须同时重写 `equals` 和 `hashCode`，并且参与计算的字段放入后不要再修改（最好设为 `final`）。
+
+### Q20：new HashMap 时如何设置初始容量？【中频】
+
+- 若预计存放 `n` 个元素，为避免扩容，初始容量应设为 `n / 0.75 + 1`（Guava 的 `Maps.newHashMapWithExpectedSize` 就是这样算的），而不是直接传 `n`；JDK 19 起也提供了 `HashMap.newHashMap(int numMappings)`。
+- 例如要存 7 个元素：直接 `new HashMap<>(7)` 得到容量 8、阈值 6，放到第 7 个时会扩容；应传 `7 / 0.75 + 1 ≈ 10`，实际容量 16、阈值 12。
+- 构造器只是记录阈值，真正的数组在**第一次 `put`** 时才创建（懒加载）。
+
+### Q21：HashMap 和 Hashtable 的区别？【高频】
+
+（基本对比表见上文 13.3）补充：
+
+- `Hashtable` 所有方法用 `synchronized` 修饰，锁住整个对象，并发性能差；
+- 索引计算：`Hashtable` 直接用 `(hash & 0x7FFFFFFF) % tab.length` 取模，`HashMap` 用扰动 + `(n - 1) & hash`；
+- `Hashtable` 没有树化机制；初始 11、扩容 `2n + 1`（奇数/素数容量取模分布更均匀），不要求 2 的幂；
+- `Hashtable` 继承自 `Dictionary`，支持 `Enumeration` 遍历，是遗留类；需要线程安全时应使用 `ConcurrentHashMap`。
+
+### （三）ConcurrentHashMap
+
+### Q22：ConcurrentHashMap 在 JDK 7 和 JDK 8 中的实现有何不同？【高频】
+
+| | JDK 7 | JDK 8 |
+| --- | --- | --- |
+| 结构 | `Segment[]` + `HashEntry[]` + 链表 | 与 `HashMap` 类似：`Node[]` + 链表 + 红黑树 |
+| 加锁方式 | **分段锁**：`Segment` 继承 `ReentrantLock`，put 时只锁对应的 Segment | **CAS + `synchronized`**：桶为空时用 CAS 放入；桶不为空时 `synchronized` 锁住**桶的头结点** |
+| 锁粒度 | Segment（默认 16 个，即并发度默认 16，创建后不可扩展） | 单个桶，粒度更细，并发度随数组长度增加 |
+| get | 不加锁（`volatile` 保证可见性） | 不加锁（`Node` 的 `val`、`next` 用 `volatile` 修饰） |
+| 扩容 | 每个 Segment 内部独立扩容 | 支持**多线程协助扩容**（`ForwardingNode` 标记已迁移的桶，其他线程 put 时遇到会帮忙迁移） |
+| size | 先尝试不加锁统计几次，结果不一致再锁住所有 Segment | `baseCount` + `CounterCell[]` 分散计数（类似 `LongAdder`），`sum` 累加 |
+
+- JDK 8 用 `synchronized` 而不是 `ReentrantLock`：JDK 6 之后 `synchronized` 有了偏向锁/轻量级锁等优化，锁粒度变细后竞争少，性能不比 `ReentrantLock` 差，而且节省内存（不用每个桶一个锁对象）。
+
+### Q23：ConcurrentHashMap 为什么不允许 null 键和 null 值？【中频】
+
+- **避免二义性**：`get(key)` 返回 `null` 时，无法区分是“key 不存在”还是“value 就是 null”。单线程的 `HashMap` 可以再调用 `containsKey` 判断，但在并发环境下，两次调用之间其他线程可能修改了 map，无法得出正确结论。
+- 所以 `ConcurrentHashMap`（以及 `Hashtable`）直接禁止 `null`，`put(null, v)` 或 `put(k, null)` 都抛 `NullPointerException`。
+
+### （四）Set、LinkedHashMap、TreeMap、排序
+
+### Q24：HashSet 如何保证元素不重复？【高频】
+
+- `HashSet` 底层是 `HashMap`，`add(e)` 实际调用 `map.put(e, PRESENT)`，元素作为 key，value 是一个共享的静态 `Object` 常量 `PRESENT`（详见上文 8.1、8.4）。
+- 判断重复：先比较 `hash`，再比较 `==` 或 `equals`，都相同则视为重复，`put` 返回旧值（非 null），`add` 返回 `false`。
+- 因此自定义对象必须**同时**重写 `hashCode` 和 `equals`（上文 8.6）。
+- 对比：`TreeSet` 不看 `hashCode`/`equals`，而是靠 `compareTo`/`compare` 返回 0 判断重复（上文作业 4）。
+
+### Q25：LinkedHashMap 如何保持顺序？如何用它实现 LRU 缓存？【高频】
+
+- `LinkedHashMap` 继承 `HashMap`，结点 `LinkedHashMap.Entry` 在 `Node` 的基础上增加了 `before`、`after` 指针，所有结点串成一条**双向链表**（上文 9.2）。
+- 两种顺序：`accessOrder = false`（默认）按**插入顺序**；`accessOrder = true` 按**访问顺序**，每次 `get`/`put` 已有 key 都会把该结点移到链表尾部（`afterNodeAccess`）。
+- 插入新结点后会调用 `afterNodeInsertion`，其中通过 `removeEldestEntry` 判断是否删除链表头（最久未使用）结点，默认返回 `false`。
+
+```java
+public class LRUCache<K, V> extends LinkedHashMap<K, V> {
+    private final int capacity;
+
+    public LRUCache(int capacity) {
+        super(capacity, 0.75f, true);   // 第三个参数 accessOrder = true：按访问顺序排序
+        this.capacity = capacity;
+    }
+
+    @Override
+    protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+        return size() > capacity;       // 超出容量时删除最久未访问的结点（链表头）
+    }
+}
+```
+
+- 面试手写 LRU 若不让用 `LinkedHashMap`，通常是 `HashMap` + 自己实现的双向链表，`get`/`put` 均为 O(1)。注意上面的实现非线程安全。
+
+### Q26：TreeMap 的底层原理？为什么 HashMap 树化用红黑树而不用 AVL 树或二叉搜索树？【中频】
+
+- `TreeMap` 底层是**红黑树**，按 key 排序（自然顺序 `Comparable` 或构造时传入的 `Comparator`），`get`/`put`/`remove` 都是 O(log n)；`compare` 返回 0 视为同一个 key，替换 value（上文第十五节）。提供 `firstKey`、`floorKey`、`ceilingKey`、`headMap`、`subMap` 等导航方法。
+- 红黑树的性质：结点非红即黑；根结点是黑色；叶子（NIL）是黑色；红色结点的子结点必须是黑色（不能有两个连续红结点）；任一结点到其所有叶子路径上的黑色结点数相同。由此保证最长路径不超过最短路径的 2 倍，近似平衡。
+- 为什么不用普通二叉搜索树：极端情况下退化成链表，O(n)。
+- 为什么不用 AVL 树：AVL 是严格平衡，查询略快，但插入删除需要更多旋转来维持平衡；红黑树是弱平衡，插入最多 2 次旋转、删除最多 3 次旋转，**增删查综合性能更好**。
+
+### Q27：Comparable 和 Comparator 的区别？【高频】
+
+| | `Comparable` | `Comparator` |
+| --- | --- | --- |
+| 包 | `java.lang` | `java.util` |
+| 方法 | `int compareTo(T o)` | `int compare(T o1, T o2)` |
+| 使用方式 | 类自身实现，定义**自然排序**（内部比较器） | 在类外部单独定义，**定制排序**（外部比较器） |
+| 是否修改类 | 需要修改类源码 | 不需要，可以为同一个类定义多种排序规则 |
+| 典型用法 | `String`、`Integer`、`LocalDate` 都实现了它；`Collections.sort(list)` | `Collections.sort(list, cmp)`、`new TreeSet<>(cmp)`、`list.sort(cmp)` |
+
+- 返回值约定：负数表示 `o1` 排前面，0 表示相等，正数表示 `o1` 排后面。
+- 写比较器不要用 `o1 - o2`（大数可能溢出），用 `Integer.compare(o1, o2)`；JDK 8 可以用 `Comparator.comparing(Person::getAge).thenComparing(Person::getName).reversed()` 链式组合。
+- `TreeSet`/`TreeMap` 中既没有传 `Comparator`、元素又没有实现 `Comparable` 时，添加元素会抛 `ClassCastException`（上文作业 5）。
+
+### Q28：`Collections.unmodifiableList` 和 `List.of` 有什么区别？【中频】
+
+| | `Collections.unmodifiableList(list)` | `List.of(...)`（JDK 9+） | `Arrays.asList(...)` |
+| --- | --- | --- | --- |
+| 本质 | 原集合的**只读视图** | 真正的**不可变集合** | 数组的固定长度视图 |
+| 原集合修改后 | **会反映**到视图中 | 不存在“原集合” | 修改原数组会反映出来 |
+| 增删 | 抛 `UnsupportedOperationException` | 抛 `UnsupportedOperationException` | 抛 `UnsupportedOperationException` |
+| `set` 修改元素 | 不可以 | 不可以 | **可以** |
+| 允许 `null` 元素 | 取决于原集合 | **不允许**，创建时抛 NPE（`contains(null)` 也会抛 NPE） | 允许 |
+
+- 想要原集合的不可变拷贝：JDK 10+ 用 `List.copyOf(list)`。
+- 这些“不可变”都是浅层的：集合结构不可变，但元素对象本身的属性仍可修改。
+
+---
+
 ## 本章重点回顾
 
 - [ ] 集合体系图：`Collection`（`List`、`Set`）单列，`Map` 双列；各实现类的底层结构。
