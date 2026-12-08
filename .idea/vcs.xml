@@ -2,6 +2,7 @@
 <project version="4">
   <component name="VcsDirectoryMappings">
     <mapping directory="" vcs="Git" />
-    <mapping directory="$PROJECT_DIR$/wkpos-lab" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/hspedu_ssm_vue_04_04/ssm_vue" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/wkpos-lab_ecosa" vcs="Git" />
   </component>
 </project>
