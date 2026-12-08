@@ -498,6 +498,13 @@ public class UserService {
 
 ### 6.3 自动装配注解：`@Autowired` vs `@Resource`
 
+**为什么会有两个注解：来源不同（标准 vs 框架）**
+
+- `@Resource` 是 **Java 标准**（JSR-250）里的注解，Spring、Java EE 容器都认识。理论上换一个容器也能用，代码不绑定 Spring。
+- `@Autowired` 是 **Spring 自己的**注解，只有 Spring 认识，但功能更多（构造器注入、`required = false`、注入集合、泛型依赖注入等）。
+- 历史原因：Spring 早期先有了 `@Autowired`，后来 Java 出了标准注解，Spring 为了兼容标准也支持了 `@Resource`，所以两者并存。
+- 两者都能完成注入，但**匹配规则决定注入的是哪个 bean，功能差异决定某个场景能不能用**，所以需要区分（见下表）。
+
 | | `@Autowired`（Spring 提供） | `@Resource`（JDK 提供） |
 |---|---|---|
 | 默认策略 | 先 **byType**；同类型有多个时，再用**属性名**作为 id 查找，找不到抛异常 | 先 **byName**（属性名），匹配不上再 **byType**，都不成功报错 |
