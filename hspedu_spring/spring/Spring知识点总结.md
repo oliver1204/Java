@@ -1040,6 +1040,13 @@ public class MonsterDao {
 | `REQUIRED` | 两个方法属于同一个整体事务，`buyGoodsByTx` 也会回滚 |
 | `REQUIRES_NEW` | 两个事务相互独立，`buyGoodsByTx` 已提交，**不会回滚** |
 
+```java
+@Transactional(propagation = Propagation.REQUIRES_NEW)
+public void buyGoodsByTx(int userId, int goodsId, int amount) {
+  // ……
+}
+```
+
 ### 12.5 隔离级别 `isolation`
 
 | 隔离级别 | 脏读 | 不可重复读 | 幻读 |
