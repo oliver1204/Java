@@ -226,6 +226,47 @@ public class UserServlet {
 
 `login.jsp` 中表单 `action="login"`（相对路径，不带 `/`）。注意不要写成 `action="/login"`，以 `/` 开头的路径在浏览器端会被解析成 `http://localhost:8080/login`，丢了工程路径。
 
+### 4.1 url 中的 `/springmvc` 是怎么来的：工程路径
+
+`/springmvc` 不是写在代码或 Spring 配置里的，它是**工程路径**（Context Path / Application Context），在部署到 Tomcat 时配置。
+
+**在 IDEA 中配置**：
+
+1. 打开 **Run → Edit Configurations**，选中 Tomcat 配置。
+2. 切到 **Deployment** 标签，Deploy at server startup 中能看到部署的 artifact `springmvc:war exploded`。
+3. 下方 **Application context** 一栏填 `/springmvc`。
+
+填 `/springmvc`，访问地址就是 `http://localhost:8080/springmvc/xxx`；填 `/`，访问地址就是 `http://localhost:8080/xxx`。`hsp-springmvc` 手写版要求填 `/`，因为它的 url 匹配没有处理工程路径。
+
+**一个完整 url 的组成**：
+
+```text
+http://localhost:8080/springmvc/login
+       └──┬────┘└┬─┘└───┬───┘└─┬─┘
+        主机    端口  工程路径  @RequestMapping 的路径
+```
+
+- `localhost:8080`：Tomcat 监听的地址和端口，端口在 `server.xml` 或 IDEA 的 Tomcat 配置中设置。
+- `/springmvc`：工程路径，决定由 Tomcat 中的哪个 Web 应用处理请求。
+- `/login`：进入应用后，被 `<url-pattern>/</url-pattern>` 交给 DispatcherServlet，再按 `@RequestMapping("/login")` 找到 `login()`。
+
+所以 **`@RequestMapping` 中的路径是相对于工程路径的**，SpringMVC 匹配时会自动去掉 `/springmvc`。
+
+**不用 IDEA 时工程路径怎么确定**：
+
+- war 包放到 Tomcat 的 `webapps` 下：**默认工程路径就是 war 包名**，`springmvc.war` 对应 `/springmvc`。
+- 在 `conf/server.xml` 中显式配置：`<Context path="/springmvc" docBase="..."/>`。
+- Spring Boot 内嵌 Tomcat：在配置文件中写 `server.servlet.context-path=/springmvc`。
+
+**在代码中获取工程路径**：
+
+```java
+request.getContextPath();   // "/springmvc"
+```
+
+- JSP 中写 `<%=request.getContextPath()%>/login`，即使工程路径改了，链接也不用改。
+- 返回 `redirect:/xxx` 时，SpringMVC 会自动补上工程路径。
+
 ---
 
 ## 5. @RequestMapping 详解
