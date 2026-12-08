@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns:context="http://www.springframework.org/schema/context"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd http://www.springframework.org/schema/context https://www.springframework.org/schema/context/spring-context.xsd">
+
+    <!-- 开启注解处理: 会注册 CommonAnnotationBeanPostProcessor, @PostConstruct/@PreDestroy 才会生效
+         去掉这一行再运行, 会发现 "4. @PostConstruct" 和 "9. @PreDestroy" 不再打印 -->
+    <context:annotation-config/>
+
+    <bean class="com.hspedu.spring.lifecycle.LifeBean" id="lifeBean"
+          init-method="initMethod" destroy-method="destroyMethod">
+        <property name="name" value="生命周期演示"/>
+    </bean>
+
+    <!-- 自定义后置处理器, 配置成普通 bean 即可生效 -->
+    <bean class="com.hspedu.spring.lifecycle.LifeBeanPostProcessor" id="lifeBeanPostProcessor"/>
+</beans>

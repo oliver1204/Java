@@ -271,6 +271,61 @@ public void setKey(String key) { this.key = key; }
 // 编译类型 ApplicationContext，运行类型 ClassPathXmlApplicationContext（实现了 ConfigurableApplicationContext）
 ```
 
+#### `@PostConstruct` / `@PreDestroy`：注解版的初始化 / 销毁方法
+
+- `@PostConstruct`：标记初始化方法，在**对象创建、依赖注入完成之后**自动调用一次，作用等同于 `init-method`。
+- `@PreDestroy`：标记销毁方法，容器关闭时调用，作用等同于 `destroy-method`。
+- **为什么不把初始化逻辑写在构造器里**：执行构造器时还没有注入依赖，`@Resource` / `@Autowired` 标注的字段和 setter 注入的属性都是 `null`。
+
+```java
+public class LifeBean implements InitializingBean, DisposableBean {
+    @PostConstruct
+    public void postConstruct() { ... }   // 常用来加载缓存、预热数据、检查配置
+
+    @PreDestroy
+    public void preDestroy() { ... }      // 释放资源
+}
+```
+
+**三种初始化 / 销毁方式对比**（同时配置时按表中顺序执行）
+
+| 方式 | 初始化 | 销毁 | 特点 |
+|---|---|---|---|
+| JSR-250 注解 | `@PostConstruct` | `@PreDestroy` | 最常用，和 Spring 解耦 |
+| Spring 接口 | `InitializingBean.afterPropertiesSet()` | `DisposableBean.destroy()` | 和 Spring 接口耦合 |
+| 配置指定 | XML `init-method` / `@Bean(initMethod=...)` | `destroy-method` / `@Bean(destroyMethod=...)` | 适合改不了源码的第三方类 |
+
+**完整生命周期**（demo：`lifecycle/LifecycleTest`，配置 `beans13.xml`，实际运行输出）：
+
+```
+1. 构造器 LifeBean(), 此时 name=null
+2. setter 注入 setName(生命周期演示)
+3. 自定义后置处理器 postProcessBeforeInitialization
+4. @PostConstruct, 此时 name=生命周期演示(已注入, 可以使用)
+5. InitializingBean.afterPropertiesSet()
+6. init-method initMethod()
+7. 自定义后置处理器 postProcessAfterInitialization       ← AOP 代理在这一步生成
+8. 使用 bean
+===== 关闭容器 =====
+9. @PreDestroy
+10. DisposableBean.destroy()
+11. destroy-method destroyMethod()
+```
+
+**底层原理**
+
+- 和 `@Resource` 一样来自 **JSR-250**（`javax.annotation.PostConstruct`），不是 Spring 的注解。
+- 由 `CommonAnnotationBeanPostProcessor`（父类 `InitDestroyAnnotationBeanPostProcessor`）在 **`postProcessBeforeInitialization()` 中反射调用** → 本质就是一个后置处理器的应用（见 4.5）。
+- 为什么"3."先于"4."：`CommonAnnotationBeanPostProcessor` 实现了 `MergedBeanDefinitionPostProcessor`，Spring 5.3 注册后置处理器时会把这类内部处理器重新注册到列表**末尾**，所以排在自定义后置处理器之后。
+
+**易错点**
+
+1. **必须开启注解处理**：`<context:annotation-config/>` 或 `<context:component-scan>`（后者包含前者）。demo 中去掉 `annotation-config` 后，"4."和"9."都不再打印。
+2. 方法签名：返回 `void`、无参数、非 `static`，访问修饰符不限。
+3. **prototype 的 bean 不会调用销毁方法**：Spring 创建后就不再管理它的生命周期。
+4. 容器要正常 `close()` 才会执行销毁方法。
+5. JDK 8 自带这两个注解；JDK 11+ 需引入 `javax.annotation-api` 依赖；Spring 6 / Spring Boot 3 改用 `jakarta.annotation.*`。
+
 ### 4.5 后置处理器 `BeanPostProcessor`
 
 ```java
@@ -580,16 +635,23 @@ public @interface Autowired { ... }  // 所以 @Autowired 能加在字段、sett
 
 自定义注解如果想在运行时通过反射读取（Spring 就是这样处理注解的），一定要写上 @Retention(RetentionPolicy.RUNTIME)。
 
-注意别和 AOP 里的 @target 混淆
+**注意别和 AOP 里的 `@target` 混淆**
 
-你正在学 AOP，会碰到小写开头的 @target(...)。它是 AspectJ 切入点表达式里的写法，和上面的元注解没有关系：
+学 AOP 时会碰到小写开头的 `@target(...)`。它是 AspectJ 切入点表达式里的写法，和上面的元注解没有关系：
 
+```java
 // 匹配目标类上标注了 @MyLog 的所有方法
-@Before("@target(com.hspedu.spring.MyLog)")
+@Before("@target(com.hspedu.spring.aop.mylog.MyLog)")
 public void before() { ... }
+```
 
-- @Target（大写 T）：Java 元注解，规定注解能用在哪里。
-- @target(...)（小写 t）：AspectJ 切入点表达式，按目标类上的注解匹配方法。
+- `@Target`（大写 T）：Java 元注解，规定注解能用在哪里。
+- `@target(...)`（小写 t）：AspectJ 切入点表达式，按目标类上的注解匹配方法。
+
+> `@MyLog` 结合 AOP 实现日志记录的完整示例见 9.8。
+
+---
+
 ## 8. 动态代理（AOP 的底层）
 
 ### 8.1 JDK 动态代理三要素
@@ -721,6 +783,83 @@ public void showBeginLog(JoinPoint joinPoint) {...}
 ```
 Order(1).Before → Order(2).Before → 目标方法 → Order(2).AfterReturning/After → Order(1).AfterReturning/After
 ```
+
+### 9.8 自定义注解 + AOP：`@MyLog` 日志示例
+
+实际开发中常用"自定义注解 + 切面"实现日志、权限、限流等功能：哪个方法加了注解，哪个方法就被增强，业务代码不用改。
+
+**① 定义注解**（`aop/mylog/MyLog.java`）
+
+```java
+@Target({ElementType.TYPE, ElementType.METHOD})
+@Retention(RetentionPolicy.RUNTIME)   // 必须是 RUNTIME，切面运行时才能读到
+public @interface MyLog {
+    String value() default "";        // 日志描述
+}
+```
+
+**② 写切面**（`aop/mylog/MyLogAspect.java`）
+
+```java
+@Aspect
+@Component
+public class MyLogAspect {
+    // @annotation(myLog)：匹配方法上标注了 @MyLog 的方法，并把注解对象绑定到参数 myLog
+    @Around("@annotation(myLog)")
+    public Object log(ProceedingJoinPoint joinPoint, MyLog myLog) throws Throwable {
+        System.out.println("[MyLog] " + myLog.value() + " 开始, 方法=" + joinPoint.getSignature().getName()
+                + " 参数=" + Arrays.toString(joinPoint.getArgs()));
+        try {
+            Object result = joinPoint.proceed();   // 执行目标方法
+            System.out.println("[MyLog] " + myLog.value() + " 结束, 返回=" + result);
+            return result;
+        } catch (Throwable e) {
+            System.out.println("[MyLog] " + myLog.value() + " 异常: " + e.getMessage());
+            throw e;   // 一定要重新抛出，否则调用方和 @Transactional 感知不到异常
+        }
+    }
+}
+```
+
+**③ 使用**（`aop/mylog/OrderService.java`，配置文件 `beans12.xml`：组件扫描 + `<aop:aspectj-autoproxy/>`）
+
+```java
+@MyLog("下单")
+public String createOrder(int userId, int goodsId) { ... }
+```
+
+**运行结果**（`MyLogTest`）：
+
+```
+orderService 运行类型=class ...OrderService$$EnhancerBySpringCGLIB$$...   // 没实现接口 → CGLIB 代理
+[MyLog] 下单 开始, 方法=createOrder 参数=[1, 100]
+  执行业务: 用户1 购买商品100
+[MyLog] 下单 结束, 返回=order-1-100 耗时=6ms
+  执行业务: 查询订单 order-1-100                                      // 没有 @MyLog，不打印日志
+[MyLog] 取消订单 开始, 方法=cancelOrder 参数=[order-1-100]
+[MyLog] 取消订单 异常: 订单 order-1-100 已发货, 不能取消                // 异常重新抛出，调用方能捕获
+[MyLog] 批量下单 开始, 方法=batchOrder 参数=[2]
+  执行业务: 用户2 购买商品1                                            // this 内部调用，createOrder 的日志没打印
+  执行业务: 用户2 购买商品2
+[MyLog] 批量下单 结束, 返回=null 耗时=0ms
+```
+
+**按注解匹配的切入点表达式**
+
+| 表达式 | 匹配规则 |
+|---|---|
+| `@annotation(MyLog)` | **方法上**标注了 @MyLog 的方法（最常用） |
+| `@target(MyLog)` | **运行时目标对象的类上**标注了 @MyLog，则该类的所有方法都匹配 |
+| `@within(MyLog)` | **声明方法的类上**标注了 @MyLog，则该类的方法都匹配 |
+| `@args(MyLog)` | 方法**参数的类型**上标注了 @MyLog |
+
+- `@annotation(...)` 里写**参数名**（如 `myLog`）时，会按参数类型找注解，并把注解对象传入通知方法；只匹配不读取时写全类名即可：`@annotation(com.hspedu.spring.aop.mylog.MyLog)`。
+
+**注意点**
+
+1. 必须加 `@Retention(RUNTIME)`，否则切面永远匹配不上。
+2. 同类内部 `this.xxx()` 调用不经过代理，注解不生效（与 `@Transactional` 失效原因相同，见 12.7）。
+3. 环绕通知捕获异常后要重新抛出，否则异常被吞掉。
 
 ---
 
@@ -970,6 +1109,7 @@ public class MonsterDao {
 |---|---|---|
 | XML 配置 bean / 工厂 / 继承 / 作用域 / 生命周期 | `beans.xml` | `test/SpringBeanTest.java`、`bean/`、`factory/` |
 | 后置处理器 | `beans02.xml` | `bean/MyBeanPostProcessor.java` |
+| 生命周期顺序 / `@PostConstruct` / `@PreDestroy` | `beans13.xml` | `lifecycle/` |
 | 自动装配 / 属性文件 | `beans03.xml`、`my.properties` | `service/OrderService`、`web/OrderAction` |
 | SpEL | `beans04.xml` | `bean/SpELBean.java` |
 | 注解 + 组件扫描 | `beans05.xml`、`beans06.xml` | `component/` |
@@ -977,6 +1117,7 @@ public class MonsterDao {
 | 手写容器 | `beans.xml` | `hspapplicationcontext/`、`annotation/` |
 | 动态代理 | — | `proxy2/`、`aop/proxy/`、`aop/proxy3/` |
 | AOP 注解 | `beans08.xml`、`beans10.xml` | `aop/aspectj/`、`aop/homework/` |
+| 自定义注解 + AOP（@MyLog） | `beans12.xml` | `aop/mylog/` |
 | AOP XML | `beans09.xml`、`beans11.xml` | `aop/xml/`、`aop/homework/xml/` |
 | JdbcTemplate | `JdbcTemplate_ioc.xml`、`jdbc.properties` | `test/JdbcTemplateTest.java`、`jdbctemplate/dao/` |
 | 声明式事务 | `tx_ioc.xml`、`shopping_ioc.xml` | `tx/` |
