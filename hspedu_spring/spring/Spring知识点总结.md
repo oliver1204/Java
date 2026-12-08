@@ -816,56 +816,101 @@ public class MonsterDao {
 
 ## 12. 声明式事务
 
-### 12.1 配置（`tx_ioc.xml`）
+### 12.1 事务概念与两种实现方式
+
+- **为什么需要事务**：以 `buyGoods` 为例，购买商品 = 查价格 → 扣余额 → 减库存。如果扣完余额后减库存失败，没有事务就会出现"钱扣了、货没少"。事务保证这几步**要么全部成功，要么全部回滚**（ACID：原子性、一致性、隔离性、持久性）。
+- **编程式事务**：手动写 `conn.setAutoCommit(false)`、`commit()`、`rollback()`，代码侵入性强，而且每个方法都要重复写。
+- **声明式事务**：在方法上加 `@Transactional`，由 Spring 通过 AOP 自动完成 begin / commit / rollback，是主流用法。
+
+### 12.2 配置（`tx_ioc.xml`）
 
 ```xml
-<!-- 事务管理器：必须指定数据源，表示对哪个数据源做事务控制 -->
+<!-- 1. 数据源 + JdbcTemplate（见第 11 节） -->
+
+<!-- 2. 事务管理器：必须指定数据源，表示对哪个数据源做事务控制 -->
 <bean class="org.springframework.jdbc.datasource.DataSourceTransactionManager" id="transactionManager">
     <property name="dataSource" ref="dataSource"/>
 </bean>
-<!-- 开启基于注解的声明式事务 -->
+
+<!-- 3. 开启基于注解的声明式事务 -->
 <tx:annotation-driven transaction-manager="transactionManager"/>
 ```
 
 > 注意引入的是 `tx` 名称空间（`http://www.springframework.org/schema/tx`），不要选成 cache 的 annotation-driven。
 
-### 12.2 `@Transactional` 原理
+配好后，在 Service 的方法（或类）上加 `@Transactional` 即可。
+
+### 12.3 `@Transactional` 原理
 
 - 标注在方法（或类）上，方法内所有数据库操作作为**一个事务**。
 - 底层仍是 **AOP + 动态代理**：
   ```
-  代理对象调用方法 → 事务管理器 doBegin()（关闭自动提交）
-                   → 执行目标方法
-                   → 无异常 doCommit() / 有异常 doRollback()
+  调用 goodsService.buyGoodsByTx()
+     ↓ 实际调用的是代理对象
+  TransactionInterceptor
+     → 事务管理器 doBegin()      // 获取连接，setAutoCommit(false)
+     → 执行目标方法 buyGoodsByTx()
+     → 正常结束：doCommit()
+     → 抛出异常：doRollback()
   ```
-- 场景：购买商品 = 查价格 + 扣余额 + 减库存，任何一步失败都要整体回滚。
+- 重点：**只有通过代理对象调用，事务才会生效**（失效场景见 12.7）。
 
-### 12.3 事务传播机制 `propagation`
+### 12.4 事务传播机制 `propagation`
 
-| 传播属性 | 含义 |
+传播属性决定：一个事务方法被另一个事务方法调用时，事务该怎么处理。
+
+| 传播属性 | 含义 | 常用度 |
+|---|---|---|
+| `REQUIRED`（默认） | 外层有事务就加入，没有就新建 | ★★★ |
+| `REQUIRES_NEW` | 总是新建事务，外层事务先挂起 | ★★★ |
+| `SUPPORTS` | 外层有事务就加入，没有就以非事务方式运行 | ★ |
+| `NOT_SUPPORTED` | 以非事务方式运行，外层事务先挂起 | ★ |
+| `MANDATORY` | 外层必须有事务，否则抛异常 | ★ |
+| `NEVER` | 外层不能有事务，否则抛异常 | ★ |
+| `NESTED` | 嵌套事务（savepoint）：外层回滚它也回滚；它自己回滚不影响外层 | ★ |
+
+示例：`MultiplyService.multiBuyGoodsByTx()`（本身是 `@Transactional`）中依次调用 `buyGoodsByTx` 和 `buyGoodsByTx2`：
+
+| 两个内层方法的传播属性 | `buyGoodsByTx2` 失败时 |
 |---|---|
-| `REQUIRED`（默认） | 有事务就加入，没有就新建 → 外层方法和内层方法**是一个整体事务**，任何一个失败全部回滚 |
-| `REQUIRES_NEW` | 总是新建事务，挂起外层事务 → 内层方法**各自独立**，buyGoodsByTx 成功、buyGoodsByTx2 失败时，前者**不会回滚** |
+| `REQUIRED` | 两个方法属于同一个整体事务，`buyGoodsByTx` 也会回滚 |
+| `REQUIRES_NEW` | 两个事务相互独立，`buyGoodsByTx` 已提交，**不会回滚** |
 
-示例（`MultiplyService.multiBuyGoodsByTx()` 中调用 `buyGoodsByTx` 和 `buyGoodsByTx2`）。
+### 12.5 隔离级别 `isolation`
 
-### 12.4 隔离级别 `isolation`
+| 隔离级别 | 脏读 | 不可重复读 | 幻读 |
+|---|---|---|---|
+| `READ_UNCOMMITTED`（读未提交） | 可能 | 可能 | 可能 |
+| `READ_COMMITTED`（读已提交） | 不会 | 可能 | 可能 |
+| `REPEATABLE_READ`（可重复读，MySQL 默认） | 不会 | 不会 | 可能（InnoDB 基本可避免） |
+| `SERIALIZABLE`（串行化） | 不会 | 不会 | 不会 |
 
-| 隔离级别 | 说明 |
+- `Isolation.DEFAULT`：使用数据库自己的默认隔离级别，MySQL 下就是 `REPEATABLE_READ`。
+- 示例 `buyGoodsByTxISOLATION()`：同一事务内查两次价格，中途在别处修改并提交。`REPEATABLE_READ` 下第二次读到的仍然是旧值；改成 `READ_COMMITTED` 后能读到新值。
+
+### 12.6 其他常用属性（含超时回滚 `timeout`）
+
+| 属性 | 说明 |
 |---|---|
-| `Isolation.DEFAULT` | 使用数据库默认隔离级别（MySQL 默认 `REPEATABLE_READ`） |
-| `READ_UNCOMMITTED` | 读未提交 |
-| `READ_COMMITTED` | 读已提交：其他事务提交后，当前事务再查能读到最新数据 |
-| `REPEATABLE_READ` | 可重复读：同一事务内两次查询结果一致 |
-| `SERIALIZABLE` | 串行化 |
-
-示例 `buyGoodsByTxISOLATION()`：同一事务内查两次价格，中途在别处修改并提交，`READ_COMMITTED` 下第二次能读到新值；`REPEATABLE_READ` 下读不到。
-
-### 12.5 超时回滚 `timeout`
+| `timeout` | 超时时间（秒），超时就回滚；默认 -1 表示使用数据库默认值 / 不限制 |
+| `readOnly` | 只读事务，用于查询方法的优化 |
+| `rollbackFor` | 指定哪些异常要回滚，常写 `rollbackFor = Exception.class` |
+| `noRollbackFor` | 指定哪些异常不回滚 |
 
 ```java
-@Transactional(timeout = 2)   // 单位：秒；超过 2 秒则回滚。默认 -1 表示使用默认超时/不限制
+@Transactional(timeout = 2)   // 超过 2 秒则回滚
 ```
+
+示例 `buyGoodsByTxTimeout()`：方法中 `Thread.sleep(4000)`，超过 2 秒，整个事务回滚（余额不会被扣）。
+
+### 12.7 事务失效的常见场景（面试高频）
+
+1. **同类内部调用**：在同一个类里用 `this.buyGoodsByTx()` 调用，没有经过代理，事务不生效。`MultiplyService` 是注入 `GoodsService` 后再调用，所以事务是生效的。
+2. **方法不是 public**：`@Transactional` 默认只对 public 方法生效。
+3. **抛出受检异常**：默认只对 `RuntimeException` 和 `Error` 回滚，受检异常（比如 `IOException`）不回滚，需要加 `rollbackFor = Exception.class`。
+4. **异常被 try-catch 吞掉**：Spring 感知不到异常，就不会回滚。
+5. **类没有被 Spring 管理**：没加 `@Service`，或者不在组件扫描的包里，或者是自己 `new` 出来的对象。
+6. **数据库引擎不支持事务**：比如 MySQL 的 MyISAM。
 
 ---
 
@@ -876,10 +921,10 @@ public class MonsterDao {
 1. **按类型 getBean / byType 装配**：容器中同类型 bean 只能有一个。
 2. **AOP 代理对象要用接口类型获取**，用实现类类型获取 JDK 代理对象会报错。
 3. `MyBeanPostProcessor.postProcessBeforeInitialization` 中 `return null`：Spring 5.3 遇到 null 会沿用原 bean，所以没出错，但**规范写法应 `return bean`**。
-4. `GoodsService` 中 `goodsDao.queryPriceById(userId)` 传的是 `userId`，应为 `goodsId`（测试数据都是 1，所以没暴露）。
+4. `GoodsService` 中查价格原来写成了 `goodsDao.queryPriceById(userId)`，应传 `goodsId`（测试数据都是 1，所以没暴露）。**已修正**。
 5. `HspSpringApplicationContext` 用 `lastIndexOf("\\")` 截取类名，只适用于 Windows 路径；macOS 下要改成 `File.separator` 或 `"/"`。
 6. 作业 `Goods2Service.shopping()` 的 `@Transactional` 被注释掉了，此时多表操作**没有事务保护**。
-7. 补充（课程外常考）：同一个类中 `this.方法()` 自调用不会经过代理，`@Transactional` / AOP 会**失效**。
+7. 补充（课程外常考）：同一个类中 `this.方法()` 自调用不会经过代理，`@Transactional` / AOP 会**失效**（更多失效场景见 12.7）。
 8. `@Transactional` 默认只对 `RuntimeException` 和 `Error` 回滚，受检异常需要 `rollbackFor` 指定。
 
 ### 自测题

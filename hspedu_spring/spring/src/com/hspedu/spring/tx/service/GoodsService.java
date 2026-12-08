@@ -33,7 +33,7 @@ public class GoodsService {
                 + " goodsId=" + goodsId + " 购买数量=" + amount);
 
         //1.得到商品的价格
-        Float price = goodsDao.queryPriceById(userId);
+        Float price = goodsDao.queryPriceById(goodsId);
         //2. 减少用户的余额
         goodsDao.updateBalance(userId, price * amount);
         //3. 减少库存量
@@ -64,7 +64,7 @@ public class GoodsService {
                 + " goodsId=" + goodsId + " 购买数量=" + amount);
 
         //1.得到商品的价格
-        Float price = goodsDao.queryPriceById(userId);
+        Float price = goodsDao.queryPriceById(goodsId);
         //2. 减少用户的余额
         goodsDao.updateBalance(userId, price * amount);
         //3. 减少库存量
@@ -91,7 +91,7 @@ public class GoodsService {
                 + " goodsId=" + goodsId + " 购买数量=" + amount);
 
         //1.得到商品的价格
-        Float price = goodsDao.queryPriceById2(userId);
+        Float price = goodsDao.queryPriceById2(goodsId);
         //2. 减少用户的余额
         goodsDao.updateBalance2(userId, price * amount);
         //3. 减少库存量
@@ -135,7 +135,7 @@ public class GoodsService {
                 + " goodsId=" + goodsId + " 购买数量=" + amount);
 
         //1.得到商品的价格
-        Float price = goodsDao.queryPriceById2(userId);
+        Float price = goodsDao.queryPriceById2(goodsId);
         //2. 减少用户的余额
         goodsDao.updateBalance2(userId, price * amount);
 
