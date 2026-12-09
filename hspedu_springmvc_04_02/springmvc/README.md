@@ -483,6 +483,13 @@ public String test02(@RequestHeader("Accept-Encoding") String ae,
 ```
 
 ### 7.3 自动封装成 JavaBean（含级联属性）
+Entity（实体）就是「和数据库里一张表对应的 Java 类」：一个对象对应表里的一行，一个属性对应一列。
+
+前端类比 —— 你在前端给接口返回的数据定义过 TS 类型：
+```js
+interface Monster { id: number; name: string; age: number }
+```
+Entity 就是后端版本的这个东西，只不过它描述的是数据库表的结构, *JavaBean、POJO、domain 或 model，Entity 基本是同一个意思*。
 
 ```java
 public class Master {
