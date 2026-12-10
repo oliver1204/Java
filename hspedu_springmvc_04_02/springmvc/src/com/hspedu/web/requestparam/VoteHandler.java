@@ -111,7 +111,8 @@ public class VoteHandler {
         //老韩解读
         //1. springmvc会自动把获取的model模型，放入到request域中，名字就是master
         //2. 也可以手动将master放入到request[一会在讲]
-        request.setAttribute("address", "beijing");
+      System.out.println("master="+ master);
+      request.setAttribute("address", "beijing");
         //3. 如果我们希望修改master的属性值
         master.setName("nono");
         //4. 分析一下springmvc默认存放对象到request域中,属性名是
@@ -132,7 +133,7 @@ public class VoteHandler {
         //1. 需求是通过map对象，添加属性到request中
         //2. 原理分析：springmvc会遍历map，然后将map的k-v, 存放到request域
         map.put("address", "beijing...");
-
+        System.out.println("map" + map);
         //map.put("master", null);
         //返回到一个结果
         return "vote_ok";
@@ -153,7 +154,9 @@ public class VoteHandler {
         //modelAndView.addObject("master", null);
         //可以把从数据库得到的数据->对象-》放入modelAndView[Service-dao-db]
         //这里指定跳转的视图名称
+
         modelAndView.setViewName("vote_ok");
+        System.out.println("-modelAndView-"+master + modelAndView);
         //返回结果
         return modelAndView;
     }
@@ -169,7 +172,8 @@ public class VoteHandler {
         //我们将master对象放入到session域
         httpSession.setAttribute("master", master);
         httpSession.setAttribute("address", "guangzhou");
-
+      System.out.println("master" + master);
+      System.out.println("httpSession" + httpSession);
         return "vote_ok";//请求转发
     }
     /**
