@@ -1233,9 +1233,9 @@ public class MyExceptionHandler {
 
 ```java
 
-@ControllerAdvice
-public class MyGlobalException {
-  @ExceptionHandler({NumberFormatException.class, ClassCastException.class, AgeException.class})
+@ControllerAdvice // ① 类上加这个注解，表示「全局的、对所有 Controller 生效」
+public class MyGlobalException {  // ② 类名随便起，常见的叫 GlobalExceptionHandler
+  @ExceptionHandler({NumberFormatException.class, ClassCastException.class, AgeException.class})  // ③ 方法上声明要处理哪些异常
   public String globalException(Exception ex, HttpServletRequest request) {
     request.setAttribute("reason", ex.getMessage());
     return "exception_mes";
@@ -1250,6 +1250,24 @@ public class MyGlobalException {
   `NumberFormatException`。
 - 原理：`ExceptionHandlerExceptionResolver` 先在出错 Handler 内找匹配的 `@ExceptionHandler`，找不到再到
   `@ControllerAdvice` 类中找。
+
+```commandline
+假设 VoteHandler 的某个方法抛出了 NumberFormatException：
+
+1. 先在 VoteHandler 这个类里找：有没有能处理 NumberFormatException 的 @ExceptionHandler 方法？
+   → 有：交给它处理（局部）
+   → 没有：继续下一步
+
+2. 再到所有 @ControllerAdvice 类里找：有没有能处理 NumberFormatException 的 @ExceptionHandler 方法？
+   → 有：交给它处理（全局）
+   → 没有：继续下一步
+
+3. 都没有：交给 Spring Boot 的默认处理，返回 500
+```
+- 没有 @ControllerAdvice：Spring 不知道这个类里的方法要对所有 Controller 生效。
+- 没有 @ExceptionHandler：Spring 不知道这个类里哪个方法是用来处理异常的，也不知道它处理哪些类型的异常。
+
+两个注解回答的是两个不同的问题，一个管「范围」，一个管「处理什么」，所以缺一不可。
 
 ### 17.3 自定义异常：@ResponseStatus
 
