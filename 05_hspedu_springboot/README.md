@@ -13,6 +13,21 @@
 > | `hsp-springboot` | `SpringApplication.run()` 源码分析 + 手写“内置 Tomcat + Spring 容器”启动流程 |
 > | `demo`、`demo2`、`demo300.zip` | 用 Spring Initializr（start.spring.io / IDEA）生成的项目骨架 |
 
+> **【CHAIN】标记**：标题带【CHAIN】的知识点，在 `~/workspace/ecosa-supply-chain`（供应链系统）中也用到了，标题下的 “CHAIN 中” 引用块给出了项目里对应的文件和写法，可以对照着看。
+>
+> 注意 CHAIN 和课程的版本差异：
+>
+> | | 课程 | CHAIN |
+> | --- | --- | --- |
+> | Spring Boot | 2.5.3 | 3.3.6 |
+> | Java | 8 | 21 |
+> | Servlet 包名 | `javax.servlet.*` | `jakarta.servlet.*`（Boot 3 起改名） |
+> | 自动配置类清单 | `META-INF/spring.factories` | `META-INF/spring/...AutoConfiguration.imports` |
+> | 数据访问 | JdbcTemplate、MyBatis、MyBatis-Plus | JdbcTemplate（主力）+ JPA，Flyway 管表结构 |
+> | 连接池 | Hikari、Druid | Hikari |
+> | 页面 | Thymeleaf | Vue 前后端分离，构建产物放在 `static/` |
+> | Lombok | 用 | 不用，DTO 用 Java `record`，日志用 `LoggerFactory` |
+
 ---
 
 ## 一、Spring Boot 是什么
@@ -33,6 +48,21 @@ Spring Boot 的思路：**约定优于配置**。
 4. **统一的配置文件**：`application.properties` / `application.yml`，所有默认值都能在这里改。
 
 Spring Boot **不是**替代 Spring / SpringMVC，而是在它们上面做的一层“自动装配脚手架”，底层还是 Spring 容器 + SpringMVC。
+
+**Spring、SpringMVC、Spring Boot 的关系**
+
+1. 大致是：Spring Boot > Spring > SpringMVC。
+2. SpringMVC 只是 Spring 处理 Web 层请求的一个模块，它的基石是 Servlet。
+3. Spring 的核心是 IOC 和 AOP：IOC 提供依赖注入的容器，AOP 解决面向切面编程。
+4. Spring Boot 是为了简化开发推出的框架，核心思想是约定优于配置，它包含了 Spring 和 SpringMVC。
+5. Spring 家族的 boot、security、data-jpa 等衍生框架，基础都是 Spring。
+
+**约定优于配置（Convention over Configuration，COC）**
+
+- 也叫按约定编程，本质是给系统、类库、框架中的东西假定一个**大众化、合理的默认值**。
+- 例子：有一个 `User` 类，就约定数据库里有一张 `user` 表；只有表名偏离约定（比如叫 `t_user`）时，才需要写配置。
+- 期待的配置和约定一致，就什么都不用配；不一致时，才需要覆盖默认值。
+- 好处：约定就是规范，遵守规范就有通用性，沟通成本降低，协作更简单。
 
 ### 1.2 快速入门（`quickstart`）
 
@@ -93,7 +123,9 @@ for (String name : names) System.out.println(name);
 
 可以看到 `dispatcherServlet`、`characterEncodingFilter`、`multipartResolver` 等都已经被自动注入了。
 
-### 1.3 依赖管理与版本仲裁
+### 1.3 依赖管理与版本仲裁 【CHAIN】
+
+> **CHAIN 中**：`pom.xml` 的父工程是 `spring-boot-starter-parent 3.3.6`。`mysql-connector-j`、`flyway-core` 没写版本，用的是仲裁版本；`poi-ooxml`（5.3.0）、`springdoc-openapi-starter-webmvc-api`（2.6.0）不在仲裁范围内，所以写了版本。
 
 1. `spring-boot-starter-parent` 的父工程是 `spring-boot-dependencies`，它的 `<properties>` 里声明了几乎所有常用依赖的版本号（如 `<mysql.version>8.0.26</mysql.version>`），`<dependencyManagement>` 里引用这些属性。这就是**自动版本仲裁**：自己引入时不写版本，就用它规定的版本。
 2. 不在仲裁范围内的依赖（如 `druid`、`mybatis-spring-boot-starter`、`mybatis-plus-boot-starter`）**必须自己写版本号**。
@@ -115,7 +147,9 @@ for (String name : names) System.out.println(name);
 
 4. starter 的组成、命名规则和自动配置的关系见下一节。
 
-### 1.4 spring-boot-starter（场景启动器）
+### 1.4 spring-boot-starter（场景启动器） 【CHAIN】
+
+> **CHAIN 中**：官方 starter 用了 `-web`、`-data-jpa`、`-validation`、`-actuator`、`-test`；第三方 starter 用了 `springdoc-openapi-starter-webmvc-api`（生成 OpenAPI 文档）。
 
 **① starter 是什么**
 
@@ -180,7 +214,9 @@ xxx-spring-boot-autoconfigure
 
 别的项目引入 `xxx-spring-boot-starter` 后，就自动拥有 `XxxAutoConfiguration` 注入的组件，并能用 `xxx.*` 配置项修改默认值。
 
-### 1.5 `@SpringBootApplication` 与包扫描
+### 1.5 `@SpringBootApplication` 与包扫描 【CHAIN】
+
+> **CHAIN 中**：主程序 `com.ecosa.scm.SupplyChainApplication` 放在最外层包 `com.ecosa.scm`，所有业务包都是它的子包，所以不需要 `scanBasePackages`。
 
 ```java
 @SpringBootApplication
@@ -200,7 +236,9 @@ xxx-spring-boot-autoconfigure
 
 - Spring 原来的注解照样能用：`@Controller` `@Service` `@Repository` `@Component`（`quickstart` 中的 `A` 类用了 `@Repository`，能从容器里拿到）。
 
-### 1.6 自动配置原理（重点理解）
+### 1.6 自动配置原理（重点理解） 【CHAIN】
+
+> **CHAIN 中**：`config/ScmDataSourceConfig.java` 自己声明了 `@Primary` 的 `DataSource`，于是 Spring Boot 默认的数据源自动配置不再生效（`@ConditionalOnMissingBean`）。副作用是：原来由自动配置负责绑定的 `spring.datasource.hikari.*` 也不会再自动生效。项目曾因此让 Hikari 配置（连接池大小、名字）被悄悄忽略，后来在 `dataSource()` 方法上加了 `@ConfigurationProperties("spring.datasource.hikari")` 才修好。这是“自己声明组件 → 自动配置退让”最好的实战例子。
 
 以 `application.properties` 中的 `spring.servlet.multipart.max-file-size=5MB` 为例：
 
@@ -214,7 +252,26 @@ xxx-spring-boot-autoconfigure
 - 改配置文件中的值；
 - 自己 `@Bean` 一个同类型的组件，用户的组件优先（因为 `@ConditionalOnMissingBean`），例如后面自定义 Druid 数据源替换默认的 Hikari。
 
-### 1.7 `application.properties` 常用配置
+**Spring Boot 默认自动配置了哪些**：
+
+1. 自动配置 Tomcat；
+2. 自动配置 SpringMVC（`DispatcherServlet`、视图解析器、文件上传解析器等）；
+3. 自动配置 Web 常用功能，比如字符编码过滤器 `characterEncodingFilter`；
+4. 默认的包扫描结构（主程序所在包及子包）。
+
+验证方式：`ioc.getBeanDefinitionNames()` 打印容器中的所有组件。
+
+**自动配置遵守按需加载原则**：
+
+1. 引入了哪个场景的 starter，才会加载这个场景关联的 jar；没引入的 starter 不会加载。
+2. 所有自动配置功能都在 `spring-boot-autoconfigure` 包中，一般成对出现：`XxxAutoConfiguration` 和 `XxxProperties`（如 `MultipartAutoConfiguration` 和 `MultipartProperties`）。
+3. 自动配置类虽然都会被读到，但因为 `@ConditionalOnClass` 等条件注解，classpath 中没有对应类时就不会生效。
+
+### 1.7 `application.properties` 常用配置 【CHAIN】
+
+> **CHAIN 中**：用的是 `application.yml`，其中 `server.port: ${SCM_PORT:8080}`、`spring.servlet.multipart.max-file-size: 6MB` 就是本节的配置。
+>
+> `${SCM_PORT:8080}` 是**占位符 + 默认值**写法：先找名为 `SCM_PORT` 的环境变量或配置项，找不到就用冒号后面的 `8080`。部署时只要设置环境变量就能改配置，不用改文件。项目中数据库地址、账号密码、连接池大小都是这样写的。
 
 ```properties
 # 修改端口
@@ -230,11 +287,56 @@ my.website=https://www.baidu.com
 
 > 注意：`quickstart/src/main/resources/application.properties` 文件是 GBK 编码的，IDEA 里如果显示乱码，把 `File Encodings` 中 properties 的编码改成 UTF-8 并勾选 `Transparent native-to-ascii conversion`。中文值也可以写成 Unicode 转义，如 `TV~~\u7535\u89c6\u673a`（“电视机”）。
 
+### 1.8 配置文件的位置、常用配置、多环境 【CHAIN】
+
+**① 配置文件可以放在哪**
+
+Spring Boot 启动时由 `ConfigFileApplicationListener`（2.4 之后由 `ConfigDataEnvironment` 接管）读取配置文件。除了 `resources/application.properties`，放在 `resources/config/application.properties` 也能生效（`config` 目录下的优先级更高）。也可以用以下配置修改：
+
+```properties
+spring.config.name=application        # 配置文件名，默认 application
+spring.config.location=classpath:/xx/ # 配置文件位置
+```
+
+**② 常用配置一览**
+
+| 配置 | 作用 |
+| --- | --- |
+| `server.port` | 端口，默认 8080 |
+| `server.servlet.context-path` | 应用上下文路径（项目路径） |
+| `spring.servlet.multipart.max-file-size` | 单个上传文件大小，默认 1MB |
+| `logging.level.root=info` | 全局日志级别（trace < debug < info < warn < error），默认 info |
+| `logging.level.com.xxx.mapper=debug` | 某个包或类的日志级别，常用来打印 Mapper 的 SQL |
+| `spring.jackson.date-format=yyyy-MM-dd HH:mm:ss` | Jackson 全局日期格式 |
+| `spring.jackson.time-zone=GMT+8` | Jackson 全局时区（不用每个字段写 `@JsonFormat`） |
+| `spring.autoconfigure.exclude` | 排除某些自动配置类 |
+| `spring.aop.proxy-target-class` | true 用 CGLIB 代理，false 用 JDK 代理 |
+| `spring.profiles.active=dev` | 激活多环境配置，见下 |
+
+**③ 多环境配置（profile）**
+
+```
+application.properties        # 公共配置
+application-dev.properties    # 开发环境
+application-test.properties   # 测试环境
+application-prod.properties   # 生产环境
+```
+
+在 `application.properties` 中写 `spring.profiles.active=dev`，就会**额外**加载 `application-dev.properties`，同名配置以 dev 为准。
+
+**④ 自定义配置**
+
+可以写任意自定义的 key，用 `@Value("${key}")` 读取，见 2.6。
+
+> **CHAIN 中**：`logging.level.com.ecosa.scm: INFO`、`spring.jackson.default-property-inclusion: non_null`（值为 null 的字段不输出）、`spring.jackson.serialization.write-dates-as-timestamps: false`（日期不输出成时间戳）都在 `application.yml` 中。项目没有用 `spring.profiles.active` 切换环境，而是靠 `${环境变量:默认值}` 区分本地、staging 和生产环境。
+
 ---
 
 ## 二、容器功能：添加组件的方式
 
-### 2.1 `@Configuration` + `@Bean`
+### 2.1 `@Configuration` + `@Bean` 【CHAIN】
+
+> **CHAIN 中**：项目里有约 29 个 `@Configuration` 配置类、75 处 `@Bean`，集中在 `config/` 包，比如 `ScmDataSourceConfig`、`PrestashopDataSourceConfig`、`SchedulingConfig`。
 
 ```java
 @Configuration
@@ -256,7 +358,9 @@ public class BeanConfig {
 3. **配置类本身也会被注入容器**，可以 `ioc.getBean(BeanConfig.class)` 拿到（拿到的其实是 CGLIB 代理对象，类名带 `$$EnhancerBySpringCGLIB$$`）。
 4. 可以有**多个配置类**（`BeanConfig2` 注入了 `monster02`），都在扫描范围内就都会生效。
 
-### 2.2 `proxyBeanMethods`：Full 模式 vs Lite 模式
+### 2.2 `proxyBeanMethods`：Full 模式 vs Lite 模式 【CHAIN】
+
+> **CHAIN 中**：`ScmDataSourceConfig.dataSource()` 方法体里直接调用了同一个配置类的 `scmDataSourceProperties()`。配置类用的是默认的 Full 模式，所以这次调用拿到的是**容器中的单例** `DataSourceProperties`，不是新 new 的对象。这正是“组件之间有依赖就用 Full 模式”的例子：如果改成 `proxyBeanMethods = false`，拿到的就是一个没有经过配置绑定的新对象。
 
 ```java
 @Configuration(proxyBeanMethods = true)   // 默认 true
@@ -293,7 +397,15 @@ public class BeanConfig { ... }
 - 用 `@Import` 注入的组件，**默认 id 是全类名**，如 `com.hspedu.springboot.bean.Dog`。
 - 被导入的类上不需要加任何注解。
 
-### 2.4 `@Conditional` 条件装配
+### 2.4 `@Conditional` 条件装配 【CHAIN】
+
+> **CHAIN 中**：`config/SchedulingConfig.java` 和 `demand/accuracy/GridPrecomputeWarmup.java` 上都有：
+>
+> ```java
+> @ConditionalOnProperty(name = "scm.scheduling.enabled", havingValue = "true", matchIfMissing = true)
+> ```
+>
+> 含义：配置项 `scm.scheduling.enabled` 的值为 `true` 时生效；`matchIfMissing = true` 表示**没配置这个项时也算满足条件**，所以默认开启定时任务。本地做实验时用 `-Dscm.scheduling.enabled=false` 启动，就能关掉所有定时任务，避免改坏共享数据库。
 
 满足条件才注入组件。`@Conditional` 有很多派生注解：
 
@@ -333,7 +445,13 @@ public class BeanConfig3 { }
 
 对比：如果不用 `@ImportResource`，自己 `new ClassPathXmlApplicationContext("beans.xml")`，那是**另一个独立的容器**，和 Spring Boot 容器无关。
 
-### 2.6 配置绑定
+### 2.6 配置绑定 【CHAIN】
+
+> **CHAIN 中**：
+>
+> - `@Value` 用了 200 多处，一般带默认值，如 `@Value("${scm.classification.biweekly.enabled:true}") boolean enabled`，而且常写在**构造器参数**上，而不是字段上。
+> - 方式三：`market/PsSiteProperties.java` 上只有 `@ConfigurationProperties("prestashop")`，由 `PrestashopDataSourceConfig` 上的 `@EnableConfigurationProperties({PsSiteProperties.class, PsRulesProperties.class})` 注册进容器。
+> - `@Bean` + `@ConfigurationProperties` 写在**方法**上，用来给第三方对象绑定配置：`@ConfigurationProperties("prestashop.slave")` 绑定到 `DataSourceBuilder` 创建的 `HikariDataSource`（和课程中绑定 `DruidDataSource` 是同一个用法）。
 
 **方式一：`@Value` 读取单个值**
 
@@ -411,7 +529,14 @@ IDEA 需要安装 Lombok 插件。Lombok 在**编译时**生成代码（看 `tar
 
 **易错点**：Java 规定，类里没有任何构造器时编译器才给一个默认无参构造器。一旦用了 `@AllArgsConstructor`，默认无参构造器就**没了**，而 Spring 创建 Bean、配置绑定、Jackson 反序列化、MyBatis 封装结果都需要无参构造器，所以 `@AllArgsConstructor` 一般要和 `@NoArgsConstructor` 一起用。
 
-### 2.8 日志 `@Slf4j`
+补充：
+
+- IDEA 2020.3 之后已经内置了 Lombok 插件。
+- Lombok 在 `spring-boot-dependencies` 的仲裁范围内，引入时不用写版本，一般加上 `<optional>true</optional>`。
+
+### 2.8 日志 `@Slf4j` 【CHAIN】
+
+> **CHAIN 中**：项目不用 Lombok，而是手写 `private static final Logger log = LoggerFactory.getLogger(Xxx.class);`（效果和 `@Slf4j` 一样，接近 500 处）。日志级别在 `application.yml` 的 `logging.level` 中配置，输出格式在 `src/main/resources/logback-spring.xml` 中定制。
 
 ```java
 @Slf4j
@@ -429,7 +554,9 @@ Spring Boot 默认日志实现是 **SLF4J + Logback**（`spring-boot-starter-log
 
 ---
 
-## 三、yaml 配置文件（`configuration`）
+## 三、yaml 配置文件（`configuration`） 【CHAIN】
+
+> **CHAIN 中**：主配置 `src/main/resources/application.yml`（多层嵌套、带注释、大量 `${环境变量:默认值}`），测试配置 `src/test/resources/application-test.yml`。
 
 ### 3.1 基本语法
 
@@ -439,11 +566,15 @@ Spring Boot 默认日志实现是 **SLF4J + Logback**（`spring-boot-starter-log
 4. 字符串不需要加引号。加了引号时：双引号 `"a\nb"` 会把 `\n` 转义成换行，单引号 `'a\nb'` 原样输出。
 5. 同一目录下 `application.properties` 和 `application.yml` 同时存在时都会加载，**同一个 key 以 properties 为准**（properties 优先级高）。
 
+6. YAML 是 “YAML Ain't a Markup Language” 的递归缩写，强调它**以数据为中心**，而不是以标记为中心，非常适合做配置文件。
+7. 写 yml 时没有字段提示：引入 `spring-boot-configuration-processor`，并且输入 Bean 上配置的 `prefix` 后才会提示；还不行可以安装 yaml 插件。
+8. properties 和 yml 对**同一前缀**都做了绑定时，properties 优先。开发时应避免两边重复配置。
+
 ### 3.2 数据类型
 
 | 类型 | 行内写法 | 换行写法 |
 | --- | --- | --- |
-| 字面量（数字、布尔、字符串、日期） | `age: 500` | — |
+| 字面量：单个、不可再分的值（数字、布尔、字符串、日期、null） | `age: 500` | — |
 | 对象 / Map（k-v 集合） | `car: {name: 宝马, price: 200000}` | 下一行缩进写 `name: 宝马` |
 | 数组 / List / Set | `skill: [芭蕉扇, 牛魔拳]` | 下一行缩进写 `- 芭蕉扇` |
 
@@ -508,7 +639,11 @@ monster:
 
 ## 四、Web 开发（`springbootweb`）
 
-### 4.1 静态资源访问
+### 4.1 静态资源访问 【CHAIN】
+
+> **CHAIN 中**：Vue 前端构建后的产物（`index.html`、`assets/`、`favicon.svg`）放在 `src/main/resources/static/`，由 Spring Boot 当作静态资源直接提供。
+>
+> 问题：Vue Router 的路径（如 `/forecast`、`/transfers`）不是真实存在的文件，直接刷新会 404。解决办法是 `config/SpaForwardingController.java`：用一个 `@Controller` 把这些路径统一 `return "forward:/index.html";`，交给前端路由处理。这也印证了“请求先找 Controller，再找静态资源”的顺序。
 
 **默认的静态资源目录**（源码 `WebProperties.Resources.CLASSPATH_RESOURCE_LOCATIONS`）：
 
@@ -548,7 +683,15 @@ spring:
 
 **欢迎页**：静态资源目录下的 `index.html` 会作为欢迎页，访问 `/` 时显示。注意：如果配置了 `static-path-pattern`，欢迎页功能会失效。
 
-### 4.2 Rest 风格请求
+补充：
+
+- 常见的静态资源有 JS、CSS、图片（.jpg .png .gif .bmp .svg）、字体文件等。
+- 默认目录的定义在 `WebProperties` 中，默认访问路径 `/**` 的定义在 `WebMvcProperties` 的 `staticPathPattern` 中。
+- 修改访问前缀的典型场景：静态资源的路径和 Controller 的请求路径冲突。
+
+### 4.2 Rest 风格请求 【CHAIN】
+
+> **CHAIN 中**：Controller 用了 `@GetMapping`（约 275 处）、`@PostMapping`（约 175 处）、`@PutMapping`、`@DeleteMapping`。前端用 axios 直接发 PUT、DELETE 请求，所以**不需要** `HiddenHttpMethodFilter`。
 
 同一个 URL，用 HTTP 方法区分操作：
 
@@ -578,7 +721,14 @@ spring:
 
 原理：过滤器拦截 POST 请求，取出 `_method` 的值，把 request 包装成方法为 DELETE 的 `HttpServletRequestWrapper`，再往后传。
 
-### 4.3 视图解析与 `@Controller` / `@RestController`
+补充：
+
+- Postman、axios 等客户端可以直接发 PUT、DELETE，不需要开启这个过滤器；只有**浏览器表单**才需要。
+- `_method` 的值可以是 PUT、DELETE、PATCH。PATCH 是对 PUT 的补充，用于对资源做**局部**更新。
+
+### 4.3 视图解析与 `@Controller` / `@RestController` 【CHAIN】
+
+> **CHAIN 中**：所有 `/api/**` 接口都用 `@RestController`（约 92 个），只返回 JSON。唯一用 `@Controller` 返回视图的是 `SpaForwardingController`，它返回 `forward:/index.html`。
 
 `MonsterController` 用的是 `@Controller`（不是 `@RestController`），方法返回的字符串会被当成**视图名**：
 
@@ -601,7 +751,9 @@ spring:
 - 没配置视图解析器：`hello` 被当作 `/hello` 路径转发，先看有没有 Controller 映射 `/hello`。
 - 想直接返回字符串/JSON 数据，用 `@ResponseBody` 或 `@RestController`（= `@Controller` + `@ResponseBody`）。
 
-### 4.4 接收请求参数的注解（`ParameterController`）
+### 4.4 接收请求参数的注解（`ParameterController`） 【CHAIN】
+
+> **CHAIN 中**：`@RequestParam` 用得最多（约 576 处，常带 `required = false` 或 `defaultValue`），其次是 `@PathVariable`（约 193 处）和 `@RequestBody`（约 106 处）。`@RequestBody` 接收的是前端发来的 **JSON**，直接映射成 Java `record`，这是前后端分离项目的主流写法。
 
 | 注解 | 作用 | 示例 |
 | --- | --- | --- |
@@ -676,6 +828,11 @@ public String ok(@RequestAttribute(value = "user", required = false) String user
                  @SessionAttribute(value = "website", required = false) String website) { ... }
 ```
 
+**其他参数注解**（课程只是列出来了）：
+
+- `@ModelAttribute`：把请求参数绑定到对象上，并且放进 Model。不写任何注解的 POJO 参数默认就是这个效果。
+- `@MatrixVariable`：矩阵变量，形如 `/cars/sell;low=34;brand=byd`，默认关闭，很少用。
+
 ### 4.5 复杂参数：Map、Model、HttpServletResponse
 
 ```java
@@ -691,6 +848,8 @@ public String register(Map<String, Object> map, Model model, HttpServletResponse
 
 - 形参中的 `Map` 和 `Model` 底层是**同一个对象**（`BindingAwareModelMap`），放进去的数据最终都会被放到 **request 域**中，所以转发到 `/registerOk` 后用 `request.getAttribute("user")` 能拿到。
 - 返回值 `forward:/xxx` 是请求转发，`redirect:/xxx` 是重定向（重定向是新请求，request 域数据会丢失）。
+
+**SpringMVC 支持的复杂参数一览**：`Map`、`Model`、`Errors` / `BindingResult`（数据校验结果）、`RedirectAttributes`（**重定向时携带数据**）、`ServletResponse`、`SessionStatus`、`UriComponentsBuilder`、`ServletUriComponentsBuilder`、`HttpSession`。
 
 ### 4.6 自定义对象参数（POJO 封装）
 
@@ -749,7 +908,11 @@ public class WebConfig {
 2. 转换器存放在 `GenericConversionService` 的 `converters` 中，底层是 `ConcurrentHashMap`，key 是 **“源类型 → 目标类型”**，内置了 124 个转换器。
 3. 因为 key 是“源类型 → 目标类型”，注册多个 `String → Car` 的转换器时，**后注册的会覆盖前面的**，只有最后一个生效。
 
-### 4.8 响应 JSON 与内容协商
+补充：内置转换器的 key 是 `GenericConverter.ConvertiblePair`，它保存了源类型 `sourceType` 和目标类型 `targetType`。
+
+### 4.8 响应 JSON 与内容协商 【CHAIN】
+
+> **CHAIN 中**：只用到了 **JSON 部分**。`@RestController` 直接返回对象或 `ResponseEntity<T>`（可以同时设置状态码），全局 Jackson 配置在 `application.yml` 的 `spring.jackson.*` 中。内容协商、xml 格式都没有用。
 
 **返回 JSON**：方法加 `@ResponseBody`，直接返回对象即可。`spring-boot-starter-web` 已经引入了 jackson，底层由 `MappingJackson2HttpMessageConverter` 把对象转成 JSON。
 
@@ -785,13 +948,23 @@ spring:
 
 访问 `/get/monster?hspformat=json` 或 `?hspformat=xml` 即可指定格式。
 
+补充：
+
+- Postman 可以改 `Accept` 来切换格式，浏览器改不了，所以才需要基于请求参数的内容协商。
+- 开启后由底层的 `ParameterContentNegotiationStrategy` 接收参数，参数名默认是 `format`。参数值必须是 Spring Boot 能处理的媒体类型（如 json、xml），不能乱写。
+
 ---
 
 ## 五、Thymeleaf + 用户管理系统（`springboot-usersys`）
 
 ### 5.1 Thymeleaf 基础
 
-Thymeleaf 是服务端模板引擎，可以替代 JSP（Spring Boot 不推荐 JSP，内嵌 Tomcat 对 JSP 支持不好）。优点：页面本身就是合法的 html，不启动服务器用浏览器打开也能看到静态效果。
+**① 是什么、怎么工作**
+
+1. Thymeleaf 是和 Velocity、FreeMarker 类似的**服务端模板引擎**，可以完全替代 JSP（Spring Boot 不推荐 JSP，内嵌 Tomcat 对 JSP 支持不好）。
+2. 优点：语法和 JSTL、OGNL 相似，上手快；页面本身就是合法的 html，不启动服务器用浏览器打开也能看到静态效果。
+3. 缺点：性能不算高，适合单体应用。高并发项目更适合前后端分离（Vue + Axios + Spring Boot）。
+4. 机制：数据在**服务端**渲染。用户请求 `manage.html` 时，模板引擎在服务器上把 `th:*` 处理成最终的 html 再返回。所以用 Thymeleaf **不是前后端分离**。
 
 ```xml
 <dependency>
@@ -800,7 +973,7 @@ Thymeleaf 是服务端模板引擎，可以替代 JSP（Spring Boot 不推荐 JS
 </dependency>
 ```
 
-自动配置（`ThymeleafProperties`）默认：模板在 `classpath:/templates/` 下，后缀 `.html`。所以 Controller 返回 `"adminLogin"` → `templates/adminLogin.html`。
+自动配置（`ThymeleafProperties`）的默认值：模板在 `classpath:/templates/` 下，后缀 `.html`。所以 Controller 返回 `"adminLogin"` → `templates/adminLogin.html`。
 
 **注意**：`templates` 目录下的页面**不能直接访问**，只能通过 Controller 转发；`static` 等目录下的才能直接访问。
 
@@ -810,22 +983,67 @@ Thymeleaf 是服务端模板引擎，可以替代 JSP（Spring Boot 不推荐 JS
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 ```
 
-常用语法：
+**② 表达式**
 
-| 语法 | 作用 | 示例 |
+| 表达式 | 语法 | 用途 |
 | --- | --- | --- |
-| `${...}` | 取变量（request 域、`session.xxx` 取 session） | `th:text="${msg}"` |
-| `@{...}` | 生成链接，会自动加上项目上下文路径 | `th:action="@{/login}"`、`th:href="@{/}"` |
-| `th:text` | 设置标签文本（会转义） | `<label th:text="${msg}"></label>` |
-| `th:each` | 遍历 | `<tr th:each="user:${users}">` |
-| `[[...]]` | 行内写法，在标签体内直接输出 | `欢迎您:[[${session.loginAdmin.name}]]` |
+| 变量取值 | `${...}` | 取 request 域、session 域（`${session.xxx}`）、对象的值 |
+| 选择变量 | `*{...}` | 取上下文对象（`th:object` 指定的对象）的属性 |
+| 消息 | `#{...}` | 取国际化等消息 |
+| 链接 | `@{...}` | 生成链接，自动加上项目上下文路径，如 `@{/login}` |
+| 片段 | `~{...}` | 类似 `jsp:include`，引入公共页面片段 |
+
+- 字面量：文本 `'hello'`、数字 `10`、布尔 `true`、空值 `null`。
+- 文本操作：拼接 `+`；变量替换 `|age= ${age}|`。
+- 行内写法：在标签体中直接输出 `[[${...}]]`，如 `欢迎您:[[${session.loginAdmin.name}]]`。
+
+**③ 运算符**
+
+| 类型 | 运算符 |
+| --- | --- |
+| 数学 | `+ - * / %` |
+| 布尔 | `and`、`or`、`!`、`not` |
+| 比较 | `> < >= <=`（`gt lt ge le`）、`== !=`（`eq ne`） |
+| 条件 | `(if) ? (then)`、`(if) ? (then) : (else)`、默认值 `(value) ?: (defaultvalue)` |
+
+**④ 常用 th 属性**（order 越小，执行优先级越高）
+
+| 属性 | 作用 | order |
+| --- | --- | --- |
+| `th:insert` / `th:replace` / `th:include` | 引入代码块，常用于提取公共代码（三者的区别较大，用错会破坏 html 结构） | 1 |
+| `th:each` | 遍历 | 2 |
+| `th:if` / `th:unless` / `th:switch` / `th:case` | 条件判断 | 3 |
+| `th:object` | 声明变量，配合 `*{}` 使用 | 4 |
+| `th:attr` | 修改任意属性（实际开发中用得少） | 5 |
+| `th:value` / `th:src` / `th:href` | 修改指定属性 | 6 |
+| `th:text` / `th:utext` | 设置标签文本：`th:text` 会**转义** html 标签，`th:utext` 不转义（会把 html 渲染出来） | 7 |
+| `th:fragment` | 定义代码块，供 `th:insert` 引用 | 8 |
+
+**⑤ 迭代与条件**
 
 ```html
 <tr th:each="user:${users}">
     <td th:text="${user.id}">a</td>       <!-- 有数据时 a 被替换 -->
     <td th:text="${user.name}">b</td>
 </tr>
+
+<!-- 第二个变量是迭代状态：index、count、size、odd、even、first、last -->
+<tr th:each="prod,iterStat : ${prods}" th:class="${iterStat.odd}? 'odd'">
+
+<!-- 带参数的链接：/product/comments?prodId=xx；评论列表不为空才显示 -->
+<a th:href="@{/product/comments(prodId=${prod.id})}"
+   th:if="${not #lists.isEmpty(prod.comments)}">view</a>
+
+<div th:switch="${user.role}">
+    <p th:case="'admin'">管理员</p>
+    <p th:case="*">其他</p>                              <!-- * 表示默认 -->
+</div>
 ```
+
+**⑥ 注意点**
+
+1. `th:each` 写在**要重复的那个标签上**：要循环 div 里的 p，就把 `th:each` 写在 p 上；写在 div 上，会把整个 div 重复多次。
+2. 变量表达式中的内置对象和方法以 `#` 开头（如 `#lists`、`#strings`、`#dates`），不要和消息表达式 `#{}` 弄混。
 
 ### 5.2 登录功能
 
@@ -854,7 +1072,11 @@ public String mainPage(Model model) {
 - 登录成功用**重定向**而不是转发：防止刷新页面时表单**重复提交**（PRG 模式：Post → Redirect → Get）。
 - 一开始在 `mainPage` 方法里判断 session 有没有 `loginAdmin`，后面统一改用**拦截器**校验。
 
-### 5.3 拦截器 `HandlerInterceptor`
+### 5.3 拦截器 `HandlerInterceptor` 【CHAIN】
+
+> **CHAIN 中**：`config/WebMvcConfig.java` 用的是“配置类 `implements WebMvcConfigurer`”的写法，并通过**构造器注入**了 4 个拦截器（它们都是 Spring 组件，不是 `new` 出来的），都注册在 `/api/**` 上：`UsageInterceptor`（使用统计）、`PsQueryStatsInterceptor`（统计 PrestaShop 查询）、`PsSiteRequestBinding`（按市场绑定数据源）、`WorkbenchTimingInterceptor`（接口耗时）。
+>
+> 注册顺序有讲究：`preHandle` 按注册顺序执行，`afterCompletion` **倒序**执行。所以 `workbenchTiming` 故意注册在 `psStats` 后面，这样它的 `afterCompletion` 先执行，还能读到 PS 查询的统计结果。
 
 ```java
 public class LoginInterceptor implements HandlerInterceptor {
@@ -903,7 +1125,28 @@ public WebMvcConfigurer webMvcConfigurer() {
 2. `getRequestURI()` 得到 `/manage.html`；`getRequestURL()` 得到完整的 `http://localhost:8080/manage.html`。
 3. 拦截器是 SpringMVC 的，只拦截经过 `DispatcherServlet` 的请求；Filter 是 Servlet 规范的，任何请求都会经过。
 
-### 5.4 文件上传
+**URI 和 URL**：URI（Uniform Resource Identifier）是**标识符**，唯一标识一个资源；URL（Uniform Resource Locator）是**定位符**，给出找到资源的完整路径。
+
+#### 拦截器 vs 过滤器 【CHAIN】
+
+| | 过滤器 Filter | 拦截器 Interceptor |
+| --- | --- | --- |
+| 来源 | `javax.servlet.Filter`，Servlet 规范定义 | Spring 组件，由 Spring 容器管理 |
+| 依赖 | 依赖 Tomcat 等 Web 容器，只能用于 Web 程序 | 不依赖 Web 容器，也能用于普通 Application 程序 |
+| 触发时机 | 请求进入容器之后、进入 Servlet **之前**预处理；Servlet 处理完后结束 | 请求进入 `DispatcherServlet` 之后、进入 Controller **之前**预处理；视图渲染完后结束 |
+| 作用范围 | 所有请求，包括静态资源、原生 Servlet | 只有经过 `DispatcherServlet` 的请求 |
+| 请求转发 | 默认**不处理**请求转发（dispatcherType 默认只有 REQUEST） | **会**处理请求转发 |
+
+执行顺序：`Filter → DispatcherServlet → Interceptor.preHandle → Controller → Interceptor.postHandle → 视图渲染 → Interceptor.afterCompletion → Filter 结束`。
+
+> **CHAIN 中**：两种都用了，分工很典型：
+>
+> - **过滤器**做所有请求都要经过的事，比如登录鉴权 `auth/PrestashopAuthFilter.java`（未登录返回 401、无权限返回 403，请求不会进入 SpringMVC）、`config/ApiNoStoreFilter.java`（给 `/api` 响应加禁止缓存头）、`config/RequestLoggingFilter.java`（请求日志）。写法是 `@Component` + `extends OncePerRequestFilter`（保证同一个请求只执行一次），用 `@Order` 控制先后顺序，用 `shouldNotFilter` 排除不需要处理的请求。
+> - **拦截器**做和 Controller 相关的事（统计、计时、绑定数据源），见上面的 `WebMvcConfig`。
+
+### 5.4 文件上传 【CHAIN】
+
+> **CHAIN 中**：`autoto/web/AutoToController.java`、`po/stepin/NewPoStepInController.java` 用 `MultipartFile` 接收上传的 Excel / CSV（再用 POI 解析）。`application.yml` 中设置了 `max-file-size: 6MB`、`max-request-size: 8MB`：注释里写明，如果不调大，Spring 默认的 1MB 限制会在业务代码返回友好提示之前就把文件拒绝掉。
 
 ```html
 <form th:action="@{/upload}" method="post" enctype="multipart/form-data">  <!-- 必须 post + multipart -->
@@ -957,7 +1200,15 @@ spring:
 
 细节：上传接口 `/upload`、`/upload.html` 要在拦截器中放行（或者先登录）。保存到 `target/classes` 下是为了演示能直接访问，`mvn clean` 后会被清掉，实际项目一般存到独立的文件服务器 / OSS。
 
-### 5.5 异常处理
+### 5.5 异常处理 【CHAIN】
+
+> **CHAIN 中**：前后端分离，所以异常不返回错误页面，而是返回 **JSON + 状态码**：
+>
+> - `@ControllerAdvice` + `@ExceptionHandler` 返回 `ResponseEntity`，如 `demand/team/PlannerSamplesAdvice.java` 把业务异常转成 503 + JSON，`market/PsSiteRefusalAdvice.java` 把某个市场暂不支持的数据库访问转成 501 + JSON。
+> - 最常用的是直接 `throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "原因")`（约 400 处）。它是 Spring 5 起提供的写法，作用和“自定义异常 + `@ResponseStatus`”一样，但不用为每种错误都写一个异常类。
+> - `@ResponseStatus(HttpStatus.NO_CONTENT)` 也可以写在 **Controller 方法**上，指定成功时返回的状态码（如删除成功返回 204）。
+> - `server.error.include-message: always` 让 `/error` 的 JSON 中带上异常信息，前端就能直接显示原因。
+> - `@ControllerAdvice` 还能配合 `ResponseBodyAdvice` 在响应体写出之前统一加工，比如 `auth/ColumnPermissions.java` 按权限隐藏列。
 
 **① 默认机制**
 
@@ -1004,7 +1255,15 @@ public class AccessException extends RuntimeException {
 
 **处理优先级**：`@ExceptionHandler`（`ExceptionHandlerExceptionResolver`）> `@ResponseStatus`（`ResponseStatusExceptionResolver`）> SpringMVC 内置异常（`DefaultHandlerExceptionResolver`，如 405）> 都处理不了就转发 `/error` 走默认机制。
 
-### 5.6 注入原生 Servlet、Filter、Listener
+**底层补充**：
+
+- 默认机制：对 Postman 这类**机器客户端**，`/error` 返回 JSON（错误、状态码、异常信息）；对**浏览器**返回 whitelabel 错误页（HTML）。
+- 全局异常底层由 `ExceptionHandlerExceptionResolver` 支持。
+- `@ResponseStatus` 底层由 `ResponseStatusExceptionResolver` 支持，它调用 `response.sendError(statusCode, resolvedReason)`，所以之后仍然会根据状态码去匹配 `4xx.html` 等页面。
+
+### 5.6 注入原生 Servlet、Filter、Listener 【CHAIN】
+
+> **CHAIN 中**：只注入了 Filter，用的是本节最后提到的“`@Component` 直接注入”方式（继承 `OncePerRequestFilter`），没有用 `@WebFilter` 或 `FilterRegistrationBean`。具体见上面的“拦截器 vs 过滤器”。
 
 **方式一：注解 + `@ServletComponentScan`**
 
@@ -1054,7 +1313,13 @@ public class RegisterConfig_ {
 
 另外，直接给一个 `Filter` 实现类加 `@Component` 也能注入（`HspFilter` 中注释掉的写法），默认拦截所有请求 `/*`。
 
-### 5.7 内置 Tomcat 的配置与切换
+### 5.7 内置 Tomcat 的配置与切换 【CHAIN】
+
+> **CHAIN 中**：`application.yml` 中的 `server:` 配置了：
+>
+> - `port: ${SCM_PORT:8080}`；
+> - `shutdown: graceful`：优雅停机，停服务时先不接新请求，等正在处理的请求完成，最多等 `spring.lifecycle.timeout-per-shutdown-phase: 30s`；
+> - `compression.enabled: true`：对 2KB 以上的 JSON、HTML、CSS、JS 响应做 gzip 压缩。
 
 **方式一：配置文件**（属性类 `ServerProperties`）
 
@@ -1103,7 +1368,14 @@ public class CustomizationBean implements WebServerFactoryCustomizer<Configurabl
 
 注意：排除 Tomcat 后，代码中用到的 `javax.servlet` 相关类（如 `Servlet_`）由 undertow 提供的 servlet-api 提供，不受影响；但不能再用 Tomcat 特有的类。
 
-### 5.8 数据库访问：JdbcTemplate + HikariCP
+### 5.8 数据库访问：JdbcTemplate + HikariCP 【CHAIN】
+
+> **CHAIN 中**：这是项目的主力数据访问方式（`JdbcTemplate` 出现约 3000 次）。连接池是默认的 Hikari，并且是**多数据源**：
+>
+> - `config/ScmDataSourceConfig.java`：自己的库 `ecosa_scm`，用 `@Primary` 标为主数据源。JPA、Flyway 和不带 `@Qualifier` 的 `JdbcTemplate` 注入都用它。
+> - `config/PrestashopDataSourceConfig.java`：PrestaShop 的只读库，用 `DataSourceBuilder.create().type(HikariDataSource.class)` 创建，Bean 名为 `psSlaveDataSource`，使用时用 `@Qualifier("psSlaveDataSource")` 区分。
+> - 连接池配置：`spring.datasource.hikari.pool-name`、`maximum-pool-size`；驱动 `com.mysql.cj.jdbc.Driver`（MySQL 8）。
+> - URL 参数 `rewriteBatchedStatements=true`：让 `jdbcTemplate.batchUpdate` 把一批数据合并成一条多行 INSERT，批量写入快很多。
 
 ```xml
 <dependency>
@@ -1140,7 +1412,9 @@ System.out.println(jdbcTemplate.getDataSource().getClass());   // 查看当前�
 
 注意：`url` 中不写 `useSSL` 时，5.x 驱动启动会有一大段红色 SSL 警告，不影响使用。
 
-### 5.9 测试类
+### 5.9 测试类 【CHAIN】
+
+> **CHAIN 中**：`@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)` 不启动 Web 服务器，只启动容器；`WebEnvironment.RANDOM_PORT` 启动真实 Tomcat 并使用随机端口（如测试过滤器、文件上传）。测试数据库用 Testcontainers：`url: jdbc:tc:mysql:8.0:///ecosa_scm`，测试时自动在 Docker 中起一个 MySQL。大部分单元测试则是 JUnit 5 + Mockito，直接 `mock(JdbcTemplate.class)`，不启动容器。
 
 ```xml
 <dependency>
@@ -1241,6 +1515,15 @@ spring:
 ```
 
 注意：两种方式**选一种用**。starter 和自定义 `DataSource` 同时存在时，自定义的 `@Bean` 生效，starter 里关于数据源的配置就不起作用了。
+
+**Druid 监控功能汇总**（监控页 `/druid/index.html`）：
+
+| 监控 | 开启方式 | 说明 |
+| --- | --- | --- |
+| SQL 监控 | `setFilters("stat")` | 每条 SQL 的执行次数、耗时、慢 SQL |
+| SQL 防火墙 | `setFilters("wall")` | 拦截危险 SQL（如 drop table），防 SQL 注入 |
+| Web 关联监控 | `WebStatFilter` | 每个 URI 的请求次数、耗时、关联的 SQL |
+| Session 监控 | `WebStatFilter`（默认开启） | 每个 Session 的请求数、SQL 数。注意**要先登录业务系统**、产生 Session 后才有数据 |
 
 ---
 
@@ -1364,7 +1647,15 @@ public class MonsterController {
 
 ## 七、整合 MyBatis-Plus（`springboot-mybatisplus`）
 
-本工程只完成了环境搭建：
+> 本目录下的工程只完成了环境搭建（依赖、yml、Druid 数据源）；下面的 Bean、Mapper、Service、Controller 是根据 PDF 补充的完整写法。
+
+### 7.1 MyBatis-Plus 是什么
+
+- MyBatis-Plus（简称 MP）是 MyBatis 的**增强工具**，在 MyBatis 的基础上**只做增强、不做改变**，为简化开发、提高效率而生。
+- 内置**通用 Mapper、通用 Service**，少量配置就能完成单表的大部分 CRUD；还有强大的**条件构造器**（`QueryWrapper` 等）。
+- 官网：https://baomidou.com
+
+### 7.2 依赖与配置
 
 ```xml
 <dependency>
@@ -1374,21 +1665,91 @@ public class MonsterController {
 </dependency>
 ```
 
-- 引入 MyBatis-Plus starter 后**不需要再引入** `mybatis-spring-boot-starter`（它已经包含 MyBatis 和 mybatis-spring）。
-- 数据源同样用 `DruidDataSourceConfig` 替换成 Druid，库名 `springboot_mybatisplus`，端口 9090。
+- MP starter 已经包含了 MyBatis 和 mybatis-spring，**不要再引入** `mybatis-spring-boot-starter`。
+- 数据源同样用 `DruidDataSourceConfig` 换成 Druid（库 `springboot_mybatisplus`）。启动后看控制台的 MP banner，确认 MP 引入成功。
+- MP 的配置前缀是 `mybatis-plus:`（如 `mybatis-plus.configuration.log-impl`），默认的 Mapper XML 位置是 `classpath*:/mapper/**/*.xml`。
 
-> 以下是 MyBatis-Plus 的常规用法，本工程代码中还没有写到，复习时作为补充：
->
-> - Mapper 接口 `extends BaseMapper<Monster>`，就自动拥有 `selectById`、`insert`、`updateById`、`deleteById`、`selectList` 等单表 CRUD，不用写 XML。
-> - Service 接口 `extends IService<Monster>`，实现类 `extends ServiceImpl<MonsterMapper, Monster> implements MonsterService`，拥有 `getById`、`save`、`list`、`removeById` 等方法。
-> - 实体类与表名不一致时用 `@TableName("表名")`；主键用 `@TableId`。
-> - MyBatis-Plus 的配置前缀是 `mybatis-plus:`（如 `mybatis-plus.configuration.log-impl`），默认 Mapper XML 位置是 `classpath*:/mapper/**/*.xml`。
+### 7.3 代码实现
+
+**Bean：`@TableName`**
+
+```java
+@Data
+@TableName("monster")    // 类名和表名一致（Monster ↔ monster）时可以省略；不一致时用它指定表名
+public class Monster {
+    private Integer id;
+    private Integer age;
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date birthday;
+    private String email;
+    private String name;
+    private String gender;
+    private Double salary;
+}
+```
+
+**Mapper：继承 `BaseMapper`**
+
+```java
+// BaseMapper 已经提供了 selectById、selectList、insert、updateById、deleteById 等 CRUD 方法，直接用
+// 不满足需求时，再在这里加方法、写 MonsterMapper.xml
+public interface MonsterMapper extends BaseMapper<Monster> { }
+```
+
+**Service：接口继承 `IService`，实现类继承 `ServiceImpl`**
+
+```java
+// IService 提供了 getById、list、save、updateById、removeById 等方法，底层调用的是 BaseMapper
+public interface MonsterService extends IService<Monster> { }
+
+@Service
+public class MonsterServiceImpl extends ServiceImpl<MonsterMapper, Monster> implements MonsterService { }
+```
+
+**Controller**
+
+```java
+@Controller
+public class MonsterController {
+    @Autowired
+    MonsterService monsterService;
+
+    @ResponseBody
+    @GetMapping("/monster")          // /monster?id=1
+    public Monster getByMonsterId(@RequestParam("id") Integer id) {
+        return monsterService.getById(id);
+    }
+
+    @ResponseBody
+    @GetMapping("/list")
+    public List<Monster> listMonster() {
+        return monsterService.list();
+    }
+}
+```
+
+**主程序：扫描 Mapper**
+
+```java
+@MapperScan("com.hspedu.mybatisplus.mapper")   // Mapper 接口上没有 @Mapper 时，必须在这里指定扫描包
+@SpringBootApplication
+public class Application { ... }
+```
+
+### 7.4 注意事项
+
+1. `@TableName`：类名能和表名对上就省略，对不上才指定。
+2. MP starter 引入了 `mybatis-plus`、`mybatis-plus-extension`、`mybatis`、`mybatis-spring`、`spring-boot-starter-jdbc` 等依赖，可以在依赖树中查看。
+3. 开发时可以安装 IDEA 插件 **MyBatisX**：能在 Mapper 接口和 XML 之间跳转，还能根据表生成代码。
+4. 主键默认按 `id` 字段识别；名字不一样用 `@TableId` 指定。
 
 ---
 
 ## 八、底层机制：`SpringApplication.run()` 如何启动内置 Tomcat（`hsp-springboot`）
 
-### 8.1 源码调用链（Debug 跟踪）
+### 8.1 源码调用链（Debug 跟踪） 【CHAIN】
+
+> **CHAIN 中**：调用链最后一步 `callRunners(...)` 会执行容器中所有 `ApplicationRunner` / `CommandLineRunner`，此时容器和 Tomcat 都已经启动完成。项目用它做**启动后的初始化任务**：`shared/sync/StartupSyncRunner.java`（Flyway 建表完成后，从 PrestaShop 数据初始化 SCM 表）、`shared/jobs/JobRunRecoveryRunner.java`（把上次停机时还停在 running 状态的任务记录标成 failed）、`demand/money/SkuCostSyncService.java`。
 
 ```
 SpringApplication.run(MainApp.class, args)
@@ -1425,6 +1786,8 @@ SpringApplication.run(MainApp.class, args)
 1. **容器类型**由 `webApplicationType` 决定：classpath 有 Servlet 相关类就是 `SERVLET`。
 2. Tomcat 是在容器 `refresh()` 的 **`onRefresh()`** 阶段创建并启动的，这是一个**模板方法模式**：`AbstractApplicationContext` 定义流程，`onRefresh()` 留给子类扩展。
 3. Tomcat 的所有线程都是守护线程，所以 Spring Boot 专门起了一个**非守护线程** `await`，否则 `main` 结束 JVM 就退出了。
+
+**`@Configuration` + `@Bean` 底层发生了什么**：Debug 可以看到 `@Bean` 返回的对象最终放在容器的单例池 `singletonObjects`（一个 `ConcurrentHashMap`）中，key 是方法名。原理还是 Spring 容器那一套：**IO 扫描文件 + 注解 + 反射 + 集合存储 + 映射**。
 
 ### 8.2 手写实现：自己创建 Tomcat 并关联 Spring 容器
 
@@ -1502,17 +1865,21 @@ public class HspConfig {
 
 Servlet 3.0 规范的 SPI 机制：`spring-web.jar` 中 `META-INF/services/javax.servlet.ServletContainerInitializer` 声明了 `SpringServletContainerInitializer`，它上面有 `@HandlesTypes(WebApplicationInitializer.class)`。Tomcat 启动时会找到 classpath 中所有 `WebApplicationInitializer` 的实现类，交给它，它再逐个调用 `onStartup(servletContext)`。
 
+**常见启动报错**：`ClassNotFoundException: org.apache.jasper.servlet.JspServlet`（`Servlet [jsp] ... threw load() exception`）。原因是 `addWebapp` 会注册 JSP 支持，解决办法是引入和 Tomcat 同版本的 `tomcat-jasper`（上面 pom 中的 8.5.75）。
+
 启动 `HspMainApp`，访问 `http://localhost:9090/hspboot/hsphi`，返回 `hi,hsp HspHiController`，说明 “Tomcat → DispatcherServlet → Spring 容器中的 Controller” 整条链路打通了。这就是 Spring Boot “内置 Tomcat” 的简化版原理。
 
 ---
 
 ## 九、用 Spring Initializr 创建项目（`demo`、`demo2`、`demo300.zip`）
 
+- 对比：用 Maven Archetype 生成的项目比较简陋，需要手动配置，但更灵活；Spring Initializr 可以勾选需要的 starter，还会自动生成启动类和单元测试。缺点是对 IDEA 版本有要求，而且要联网。
 - 方式：IDEA → New Project → Spring Initializr，或在 https://start.spring.io 填写信息后下载 zip（`demo300.zip` 就是这样下载的）。
 - 生成的内容：`pom.xml`（父工程、勾选的 starter、`spring-boot-maven-plugin`）、主程序、测试类、`application.properties`、`static/`、`templates/` 目录，以及 `mvnw`（Maven Wrapper，没装 Maven 也能构建）、`HELP.md`、`.gitignore`。
 - 这几个 demo 勾选了 Spring Web + MyBatis Framework，Spring Boot 版本 2.7.2。
 - 注意：引入了 `mybatis-spring-boot-starter` 却没有配置数据源时，启动会报 `Failed to configure a DataSource: 'url' attribute is not specified`，需要配置 `spring.datasource.*`（或引入 MySQL 驱动并配置）。
 - `spring-boot-maven-plugin` 用来打**可执行 jar**（`mvn package` 后 `java -jar xxx.jar` 直接运行，内含 Tomcat）。
+- 生成的 `pom.xml` 报红：通常是 Initializr 选的 Spring Boot 版本本地没有或下载不下来，把父工程版本改成和本地一致的版本，刷新 Maven 即可。
 
 ---
 
@@ -1541,4 +1908,10 @@ Servlet 3.0 规范的 SPI 机制：`spring-web.jar` 中 `META-INF/services/javax
 | MyBatis 同时配 `config-location` 和 `configuration` 报错 | 二选一 |
 | 返回的日期是时间戳 / 差 8 小时 | `@JsonFormat(pattern = "...", timezone = "GMT+8")` |
 | `@SpringBootTest` 找不到配置 | 测试类包名要和主程序同包或在其子包 |
+| `th:each` 重复了整个外层标签 | `th:each` 要写在需要重复的那个标签上 |
+| `th:text` 把 html 原样显示出来了 | `th:text` 会转义，要渲染 html 用 `th:utext` |
+| 自定义 `DataSource` 后 `spring.datasource.hikari.*` 不生效 | 自动配置已退让，要在 `@Bean` 方法上加 `@ConfigurationProperties("spring.datasource.hikari")`（CHAIN 踩过的坑） |
+| 过滤器没处理转发过来的请求 | Filter 默认只拦截 REQUEST 类型；拦截器会处理转发 |
+| MP 启动找不到 Mapper | Mapper 接口没加 `@Mapper`，主程序也没加 `@MapperScan` |
+| 手写 Tomcat 报 `JspServlet` 找不到 | 引入同版本的 `tomcat-jasper` |
 | 手写 Tomcat 启动报 `GenericServlet Not Found` | 没排除 `spring-boot-starter-tomcat` |
