@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="CompilerConfiguration">
+    <annotationProcessing>
+      <profile name="Maven default annotation processors profile" enabled="true">
+        <sourceOutputDir name="target/generated-sources/annotations" />
+        <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
+        <outputRelativeToContentRoot value="true" />
+        <module name="quickstart" />
+        <module name="springboot-usersys" />
+        <module name="hsp-springboot" />
+        <module name="configuration" />
+        <module name="springboot-mybatisplus" />
+        <module name="springboot-mybatis" />
+        <module name="demo" />
+        <module name="springbootweb" />
+        <module name="demo2" />
+      </profile>
+    </annotationProcessing>
+  </component>
+  <component name="JavacSettings">
+    <option name="ADDITIONAL_OPTIONS_OVERRIDE">
+      <module name="configuration" options="-parameters" />
+      <module name="demo" options="-parameters" />
+      <module name="demo2" options="-parameters" />
+      <module name="hsp-springboot" options="-parameters" />
+      <module name="quickstart" options="-parameters" />
+      <module name="springboot-mybatis" options="-parameters" />
+      <module name="springboot-mybatisplus" options="-parameters" />
+      <module name="springboot-usersys" options="-parameters" />
+      <module name="springbootweb" options="-parameters" />
+    </option>
+  </component>
+</project>

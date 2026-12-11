@@ -1,6 +1,6 @@
 # Spring Boot —— 学习笔记
 
-> 源码都在 `hspedu_springboot/` 下，每个子目录是一个独立的 Maven 工程（父工程 `spring-boot-starter-parent 2.5.3`，Initializr 生成的 demo 是 2.7.2）。按学习顺序：
+> 本目录下每个子目录是一个独立的 Maven 工程（父工程 `spring-boot-starter-parent 2.5.3`，Initializr 生成的 demo 是 2.7.2）。按学习顺序：
 >
 > | 工程 | 对应知识点 |
 > | --- | --- |
@@ -113,9 +113,74 @@ for (String name : names) System.out.println(name);
 </properties>
 ```
 
-4. starter 命名规则：官方的是 `spring-boot-starter-*`（如 `-web`、`-thymeleaf`、`-data-jdbc`、`-test`）；第三方提供的是 `*-spring-boot-starter`（如 `mybatis-spring-boot-starter`、`druid-spring-boot-starter`）。所有 starter 最底层都依赖 `spring-boot-starter`，它又依赖 `spring-boot-autoconfigure`（自动配置类都在这里面）。
+4. starter 的组成、命名规则和自动配置的关系见下一节。
 
-### 1.4 `@SpringBootApplication` 与包扫描
+### 1.4 spring-boot-starter（场景启动器）
+
+**① starter 是什么**
+
+starter 本身**几乎没有代码**，就是一个 `pom.xml`，作用是**把某个场景需要的依赖打包到一起**。引入一个 starter，相关的 jar 就都进来了，版本由父工程统一仲裁。
+
+**② `spring-boot-starter`：最底层的核心 starter**
+
+所有 starter（web、thymeleaf、data-jdbc、test……）最终都依赖它。2.5.3 版中它依赖：
+
+| 依赖 | 作用 |
+| --- | --- |
+| `spring-boot` | Spring Boot 核心：`SpringApplication`、启动流程、内嵌 Web 服务器的抽象 |
+| `spring-boot-autoconfigure` | **所有官方自动配置类**（`xxxAutoConfiguration`）和 `META-INF/spring.factories` 都在这里 |
+| `spring-boot-starter-logging` | 日志：SLF4J + Logback，所以 `@Slf4j` 可以直接用 |
+| `spring-core` | Spring 核心 |
+| `jakarta.annotation-api` | `@Resource`、`@PostConstruct` 等注解 |
+| `snakeyaml` | 解析 `application.yml`，所以 yaml 配置开箱即用 |
+
+**③ 以 `spring-boot-starter-web` 为例**
+
+```
+spring-boot-starter-web
+├── spring-boot-starter          ← 上面那个核心 starter
+├── spring-boot-starter-json     ← jackson，@ResponseBody 返回 JSON 靠它
+├── spring-boot-starter-tomcat   ← 内嵌 Tomcat（换 Undertow 时排除的就是它）
+├── spring-web
+└── spring-webmvc                ← DispatcherServlet 等
+```
+
+所以只写一个 `spring-boot-starter-web`，就能写 Controller、返回 JSON、运行 `main` 启动 Tomcat。
+
+查看依赖树：IDEA 右侧 Maven 面板 → Dependencies；或在 pom 中右键 → Diagrams → Show Dependencies；或运行 `mvn dependency:tree`。
+
+**④ starter 和自动配置的关系**
+
+starter 只负责**把 jar 引进来**，真正往容器里放组件的是 `spring-boot-autoconfigure` 中的自动配置类：
+
+1. 引入 `starter-web` 后，classpath 中有了 `DispatcherServlet.class`；
+2. `DispatcherServletAutoConfiguration` 上有 `@ConditionalOnClass(DispatcherServlet.class)`，条件成立，配置类生效；
+3. 它往容器里注入 `DispatcherServlet`，配置值来自 `WebMvcProperties`（配置文件中的 `spring.mvc.*`）。
+
+一句话：**引入 starter → classpath 有了相关类 → 对应自动配置类按条件生效 → 组件注入容器**。详细原理见 1.6。
+
+**⑤ 命名规则**
+
+| 类型 | 命名 | 例子 | 版本 |
+| --- | --- | --- | --- |
+| 官方 | `spring-boot-starter-*` | `-web`、`-thymeleaf`、`-data-jdbc`、`-test`、`-undertow` | 父工程仲裁，不写版本 |
+| 第三方 | `*-spring-boot-starter` | `mybatis-spring-boot-starter`、`druid-spring-boot-starter`、`mybatis-plus-boot-starter` | 必须自己写版本 |
+
+第三方 starter 的自动配置类不在 `spring-boot-autoconfigure` 中，而是在它自己的 `xxx-autoconfigure` jar 里，通过自己的 `META-INF/spring.factories` 注册（如 MyBatis 的 `MybatisAutoConfiguration`）。
+
+**⑥ 自定义 starter 的结构（扩展了解）**
+
+```
+xxx-spring-boot-starter          ← 空工程，只有 pom，依赖下面的 autoconfigure
+xxx-spring-boot-autoconfigure
+ ├── XxxProperties               ← @ConfigurationProperties(prefix = "xxx")
+ ├── XxxAutoConfiguration        ← @Configuration + @EnableConfigurationProperties + @ConditionalOnXxx + @Bean
+ └── META-INF/spring.factories   ← org.springframework.boot.autoconfigure.EnableAutoConfiguration=...XxxAutoConfiguration
+```
+
+别的项目引入 `xxx-spring-boot-starter` 后，就自动拥有 `XxxAutoConfiguration` 注入的组件，并能用 `xxx.*` 配置项修改默认值。
+
+### 1.5 `@SpringBootApplication` 与包扫描
 
 ```java
 @SpringBootApplication
@@ -135,7 +200,7 @@ for (String name : names) System.out.println(name);
 
 - Spring 原来的注解照样能用：`@Controller` `@Service` `@Repository` `@Component`（`quickstart` 中的 `A` 类用了 `@Repository`，能从容器里拿到）。
 
-### 1.5 自动配置原理（重点理解）
+### 1.6 自动配置原理（重点理解）
 
 以 `application.properties` 中的 `spring.servlet.multipart.max-file-size=5MB` 为例：
 
@@ -149,7 +214,7 @@ for (String name : names) System.out.println(name);
 - 改配置文件中的值；
 - 自己 `@Bean` 一个同类型的组件，用户的组件优先（因为 `@ConditionalOnMissingBean`），例如后面自定义 Druid 数据源替换默认的 Hikari。
 
-### 1.6 `application.properties` 常用配置
+### 1.7 `application.properties` 常用配置
 
 ```properties
 # 修改端口
