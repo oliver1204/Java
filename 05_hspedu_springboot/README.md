@@ -216,7 +216,6 @@ xxx-spring-boot-autoconfigure
 
 ### 1.5 `@SpringBootApplication` 与包扫描 【CHAIN】
 
-> **CHAIN 中**：主程序 `com.ecosa.scm.SupplyChainApplication` 放在最外层包 `com.ecosa.scm`，所有业务包都是它的子包，所以不需要 `scanBasePackages`。
 
 ```java
 @SpringBootApplication
@@ -226,12 +225,16 @@ xxx-spring-boot-autoconfigure
 @ComponentScan             // 包扫描
 ```
 
-- **默认扫描规则**：**主程序所在的包及其子包**。所以主程序一般放在最外层包，如 `com.hspedu.springboot.MainApp`。
-- `quickstart` 中 `com.hspedu.HiController` 在主程序包的**上一级**，默认扫描不到，所以指定了扫描包：
+- **默认扫描规则**：
+  - **主程序所在的包及其子包**。所以主程序（MainApp）一般放在最外层包，如 `com.hspedu.springboot.MainApp`。
+- `quickstart` 中 `com.hspedu.HiController` 在主程序包的**上一级**，默认扫描不到，所以在主程序中指定了扫描包：
 
 ```java
 @SpringBootApplication(scanBasePackages = "com.hspedu")
 // 多个包：scanBasePackages = {"com.hspedu", "xxx.yyy.zzz"}
+public class MainApp {
+  // ...
+}
 ```
 
 - Spring 原来的注解照样能用：`@Controller` `@Service` `@Repository` `@Component`（`quickstart` 中的 `A` 类用了 `@Repository`，能从容器里拿到）。
