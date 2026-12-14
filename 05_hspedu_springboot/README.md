@@ -227,7 +227,7 @@ xxx-spring-boot-autoconfigure
 
 - **默认扫描规则**：
   - **主程序所在的包及其子包**。所以主程序（MainApp）一般放在最外层包，如 `com.hspedu.springboot.MainApp`。
-- `quickstart` 中 `com.hspedu.HiController` 在主程序包的**上一级**，默认扫描不到，所以在主程序中指定了扫描包：
+- `quickstart` 中 `com.hspedu.springboot.controller.HiController` 在主程序包的**上一级**，默认扫描不到，所以在主程序中指定了扫描包：
 
 ```java
 @SpringBootApplication(scanBasePackages = "com.hspedu")
@@ -538,9 +538,6 @@ IDEA 需要安装 Lombok 插件。Lombok 在**编译时**生成代码（看 `tar
 - Lombok 在 `spring-boot-dependencies` 的仲裁范围内，引入时不用写版本，一般加上 `<optional>true</optional>`。
 
 ### 2.8 日志 `@Slf4j` 【CHAIN】
-
-> **CHAIN 中**：项目不用 Lombok，而是手写 `private static final Logger log = LoggerFactory.getLogger(Xxx.class);`（效果和 `@Slf4j` 一样，接近 500 处）。日志级别在 `application.yml` 的 `logging.level` 中配置，输出格式在 `src/main/resources/logback-spring.xml` 中定制。
-
 ```java
 @Slf4j
 @Controller
@@ -558,8 +555,41 @@ Spring Boot 默认日志实现是 **SLF4J + Logback**（`spring-boot-starter-log
 ---
 
 ## 三、yaml 配置文件（`configuration`） 【CHAIN】
+yml 文件本身不用额外配置。只要文件名是 application.yml，放在 src/main/resources 下，Spring Boot 启动时就会自动加载，和 application.properties 一样。
+不过"直接写就生效"有个前提：得有地方去读它。 分两种情况：
 
-> **CHAIN 中**：主配置 `src/main/resources/application.yml`（多层嵌套、带注释、大量 `${环境变量:默认值}`），测试配置 `src/test/resources/application-test.yml`。
+1. Spring Boot 自己认识的 key：写了就生效
+   比如：
+```
+server:
+    port: 9090
+spring:
+    datasource:
+        url: jdbc:mysql://localhost:3306/xxx
+这些 key 已经由自动配置类里的 XxxProperties 绑定好了（例如 ServerProperties 的前缀是 server），你只需要写值。
+```
+
+2. 自己定义的 key：必须有类来绑定
+ configuration 模块里，yml 中 monster: 下的那一大段，之所以能生效，是因为 Monster.java 上写了：
+```
+@Component
+@ConfigurationProperties(prefix = "monster")
+```
+如果去掉这个注解，yml 照样会被加载，但这些值没人用，相当于白写。绑定自定义 key 的方式有两种：
+```
+- @ConfigurationProperties(prefix = "...")：整组绑定到一个对象
+- @Value("${monster.name}")：单个值注入
+```
+写 yml 容易踩的坑
+
+1. 冒号后面必须有空格：id: 100 正确，写成 id:100 会解析错误
+2. 只能用空格缩进，不能用 Tab。层级完全靠缩进表示
+3. properties 和 yml 同时存在时，同一个 key 以 application.properties 为准（properties 优先级更高）
+4. 加载位置：classpath:/（也就是 resources 根目录）和 classpath:/config/ 都会自动加载，后者优先级更高
+5. 多环境：application-dev.yml 这类文件不会自动生效，需要在主配置里写 spring.profiles.active: dev 激活
+
+另外，写自定义 key 时 IDEA 会标黄、没有提示，这不影响运行。如果想要代码提示，可以加 spring-boot-configuration-processor 依赖。
+
 
 ### 3.1 基本语法
 
