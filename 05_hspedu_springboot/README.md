@@ -818,9 +818,9 @@ public String requestHeader(@RequestHeader("host") String host,             // �
 
 ```java
 // 请求：/hi?name=jack&fruit=apple&fruit=pear&id=300&address=北京
-public String hi(@RequestParam(value = "name") String username,
-                 @RequestParam("fruit") List<String> fruits,          // 同名多值 → List
-                 @RequestParam Map<String, String> paras) {           // 所有参数
+public String hi(@RequestParam(value = "name") String username,       // username-jack
+                 @RequestParam("fruit") List<String> fruits,          // 同名多值 → List fruit-[apple, pear]
+                 @RequestParam Map<String, String> paras) {}        // 所有参数 paras-{name=jack, fruit=apple, id=300, address=北京}
 ```
 
 注意：`Map<String, String>` 接收所有参数时，**同名多值只保留第一个**（`fruit=apple`），要拿全部用 `List` 或 `MultiValueMap`。

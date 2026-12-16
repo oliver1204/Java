@@ -16,7 +16,6 @@
 
     <!--引入必要的依赖-->
     <dependencies>
-
         <!--引入web starter-->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -64,5 +63,9 @@
         </dependency>
 
     </dependencies>
+
+    <properties>
+        <lombok.version>1.18.34</lombok.version>
+    </properties>
 
 </project>

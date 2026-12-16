@@ -14,6 +14,9 @@
         <groupId>org.springframework.boot</groupId>
         <version>2.5.3</version>
     </parent>
+    <properties>
+        <lombok.version>1.18.34</lombok.version>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>

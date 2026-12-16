@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class HiController {
 
     //@RequestMapping("/1.jpg") //模拟请求的路径和资源的名字冲突
-    //@RequestMapping("/hi")
+//    @RequestMapping("/hi")
     @RequestMapping("/hellox")
     public String hi() {
         return "hi:):)";
