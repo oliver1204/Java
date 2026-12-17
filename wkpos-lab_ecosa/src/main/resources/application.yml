@@ -1,0 +1,20 @@
+# 相当于前端的 .env + 配置文件。${PS_DB_PASSWORD} 从环境变量读取，密码不写进代码。
+server:
+  port: 8090            # SCM 本地占用 8080，这里错开
+
+spring:
+  datasource:
+    # 本地 PS 库：mysql8 容器映射到宿主机 33060 端口（和 ecosa_au 的 app/config/parameters.php 一致）
+    url: jdbc:mysql://127.0.0.1:33060/auecosac_pssau?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Australia/Sydney
+    username: root
+    password: ${PS_DB_PASSWORD}
+    hikari:
+      # 关键：连接设为只读。MySQL 会拒绝这个连接上的所有 INSERT/UPDATE/DELETE。
+      # 和 SCM 的原则一致：PS 库对我们来说是只读的，SCM 只做"建议"，不直接改 PS 数据。
+      read-only: true
+      maximum-pool-size: 3
+
+logging:
+  level:
+    # 打印 JdbcTemplate 执行的每一条 SQL，方便学习时对照
+    org.springframework.jdbc.core.JdbcTemplate: DEBUG
