@@ -68,7 +68,7 @@ public class OutletService {
   /**
    * 所有门店，按 id 排序。
    */
-  public List<Outlet> listOutlets() {
+  public List<Outlet> listOutlets(Boolean active) {
     /*
      * 【语法点：lambda 表达式】
      * (rs, rowNum) -> new Outlet(...) 就是 JS 的 (rs, rowNum) => new Outlet(...)。
@@ -78,9 +78,16 @@ public class OutletService {
      * 【语法点：泛型 List<Outlet>】
      * 相当于 TS 的 Outlet[] / Array<Outlet>，尖括号里写元素类型。
      */
+    if(active == null) {
+      return psJdbc.query(
+          SELECT_OUTLET + " ORDER BY id_wkpos_outlet",
+          (rs, rowNum) -> mapOutlet(rs)
+      );
+    }
     return psJdbc.query(
-        SELECT_OUTLET + " ORDER BY id_wkpos_outlet",
-        (rs, rowNum) -> mapOutlet(rs)
+        SELECT_OUTLET + "WHERE active = ?  ORDER BY id_wkpos_outlet",
+        (rs, rowNum) -> mapOutlet(rs),
+        active
     );
   }
 
@@ -103,25 +110,8 @@ public class OutletService {
     return rows.stream().findFirst();
   }
 
-  public Outlet findOutletStrict(int id) {
-    return psJdbc.queryForObject(
-        SELECT_OUTLET + " WHERE id_wkpos_outlet = ?",  // ① SQL，参数用 ? 占位
-        (rs, rowNum) -> mapOutlet(rs),   // ② 行映射：每行怎么变成对象
-        id);
-  }
-
   public int countOutlets() {
     return psJdbc.queryForObject("SELECT COUNT(*) FROM ps_wkpos_outlets", Integer.class);
-  }
-
-  public Optional<Outlet> updateOutletName(int id, String name) {
-    psJdbc.update("UPDATE ps_wkpos_outlets SET name = ? WHERE id_wkpos_outlet = ?", name, id);
-
-    return psJdbc.query(
-        SELECT_OUTLET + " WHERE id_wkpos_outlet = ?",
-        (rs, rowNum) -> mapOutlet(rs),
-        id
-    ).stream().findFirst();
   }
 
 }

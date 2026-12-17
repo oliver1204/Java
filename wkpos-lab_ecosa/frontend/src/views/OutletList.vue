@@ -10,7 +10,7 @@
     </header>
 
     <div class="toolbar">
-      <el-switch v-model="onlyActive" active-text="只看营业中" />
+      <el-switch v-model="onlyActive" active-text="只看营业中"  @change="load"/>
       <div class="lookup">
         <el-input v-model="lookupId" placeholder="输入门店 id，试试 3 / 99 / abc" clearable @keyup.enter="lookup" />
         <el-button type="primary" :disabled="!lookupId" @click="lookup">查询</el-button>
@@ -19,7 +19,7 @@
 
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
 
-    <el-table v-else v-loading="loading" :data="visibleOutlets" stripe @row-click="openDetail" class="table">
+    <el-table v-else v-loading="loading" :data="outlets" stripe @row-click="openDetail" class="table">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="门店" min-width="220" />
       <el-table-column prop="city" label="城市" min-width="140" />
@@ -65,15 +65,12 @@ const error = ref('')
 const onlyActive = ref(false)
 
 // 目前在前端过滤。第 1 课 练习 2 做完后端的 ?active=true 后，可以改成把参数传给后端
-const visibleOutlets = computed(() =>
-  onlyActive.value ? outlets.value.filter((o) => o.active) : outlets.value,
-)
-
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    outlets.value = await listOutlets()
+    const active = onlyActive.value || undefined
+    outlets.value = await listOutlets(active)
   } catch (e) {
     error.value = describeError(e)
   } finally {

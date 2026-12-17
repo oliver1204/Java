@@ -35,9 +35,8 @@ public class OutletController {
    */
   // ③ GET /api/outlets（前缀 + 空）
   @GetMapping
-  public List<Outlet> list() {
-    System.out.println(">>> list() 用的 service: " + outletService);
-    return outletService.listOutlets();
+  public List<Outlet> list(@RequestParam(required = false) Boolean active) {
+    return outletService.listOutlets(active);
   }
 
   /**
@@ -72,9 +71,6 @@ public class OutletController {
     return Map.of("count", outletService.countOutlets());
   }
 
-  public record UpdateNameRequest(String name) {
-  }
-
   @GetMapping("/{id}/summary")
   public ResponseEntity<OutletSummary> getSummary(@PathVariable int id) {
     return outletService.findOutlet(id)
@@ -82,16 +78,5 @@ public class OutletController {
         .map(ResponseEntity::ok)
         .orElseGet(() -> ResponseEntity.notFound().build());
 
-  }
-  @GetMapping("/{id}/strict")
-  public Outlet getOutletStrict(@PathVariable int id) {
-    return outletService.findOutletStrict(id);
-  }
-
-  @PatchMapping("/update/{id}")
-  public ResponseEntity<Outlet> updateName(@PathVariable int id, @RequestBody UpdateNameRequest body) {
-    return outletService.updateOutletName(id, body.name())           // ⑥ 返回 Optional<Outlet>，  OutletService.findOutlet 确定的，主流写法
-        .map(ResponseEntity::ok)   // ⑦ 有值 → 200 + 数据 等价于 outlet -> ResponseEntity.ok(outlet)  JS 里把 x => fn(x)
-        .orElseGet(() -> ResponseEntity.notFound().build());
   }
 }

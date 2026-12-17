@@ -22,8 +22,9 @@ export interface Outlet {
 }
 
 /** GET /api/outlets → OutletController.list() */
-export async function listOutlets(): Promise<Outlet[]> {
-  const { data } = await http.get<Outlet[]>('/outlets')
+export async function listOutlets(active?: boolean): Promise<Outlet[]> {
+
+  const { data } = await http.get<Outlet[]>('/outlets', { params: { active } })
   return data
 }
 
