@@ -26,7 +26,9 @@ public record Outlet(
     String city,
     String postcode,
     Integer idWarehouse,
-    boolean active
+    boolean active,
+    String phone,
+    String timezone
 ) {
 }
 

@@ -19,6 +19,8 @@ export interface Outlet {
   postcode: string | null
   idWarehouse: number | null
   active: boolean
+  phone: string | null
+  timezone: string | null
 }
 
 /** GET /api/outlets → OutletController.list() */

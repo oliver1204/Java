@@ -29,7 +29,7 @@ public class OutletService {
    * （对比 PHP 里的 'WHERE id = '.(int)$id 和 pSQL($x)：手动转义，漏一次就是漏洞）
    */
   private static final String SELECT_OUTLET = """
-      SELECT id_wkpos_outlet, name, city, postcode, id_warehouse, active
+      SELECT id_wkpos_outlet, name, city, postcode, id_warehouse, active, phone, timezone
       FROM ps_wkpos_outlets
       """;
 
@@ -60,7 +60,9 @@ public class OutletService {
         // getObject(列, Integer.class)：列为 NULL 时返回 null。
         // 如果用 getInt，NULL 会被悄悄变成 0，这是一个很常见的坑。
         rs.getObject("id_warehouse", Integer.class),
-        rs.getBoolean("active")
+        rs.getBoolean("active"),
+        rs.getString("phone"),
+        rs.getString("timezone")
     );
   }
 

@@ -43,6 +43,8 @@
         <el-descriptions-item label="邮编">{{ detail.postcode ?? '—' }}</el-descriptions-item>
         <el-descriptions-item label="仓库 ID">{{ detail.idWarehouse ?? '—' }}</el-descriptions-item>
         <el-descriptions-item label="状态">{{ detail.active ? '营业中' : '已停用' }}</el-descriptions-item>
+        <el-descriptions-item label="电话">{{ detail.phone }}</el-descriptions-item>
+        <el-descriptions-item label="州">{{ detail.timezone ?? '—' }}</el-descriptions-item>
       </el-descriptions>
       <details class="raw">
         <summary>后端返回的原始 JSON</summary>
