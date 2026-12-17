@@ -38,6 +38,7 @@ public class OutletService {
    * final 表示赋值一次后不能再改（类似 JS 的 const）。
    * 依赖通过构造器参数传进来，Spring 创建 OutletService 时会自动把 psSlaveJdbc 传给它。
    * SCM 所有 Service / Controller 都是这个写法（见 ReplenishmentJobController 的构造器）。
+   * @Qualifier("psSlaveJdbc")
    */
   private final JdbcTemplate psJdbc;
 //  private String currentUser;

@@ -19,6 +19,7 @@
 ## 第 1 课：门店（Outlet）
 
 > 本课功能：`GET /api/outlets` 门店列表、`GET /api/outlets/{id}` 门店详情。
+
 > 本课知识点：项目结构、`record`、构造器注入、`@Qualifier`、`JdbcTemplate`、DataSource 自动配置、HikariCP、lambda、`Optional`、包装类型。
 
 ---
@@ -296,6 +297,81 @@ OutletService(@Qualifier("psSlaveJdbc") ...)  ◄──注入───┘
 前端类比：Vue 的 `provide('psSlaveJdbc', jdbc)` 和 `inject('psSlaveJdbc')`。
 
 **本项目里其实可以省略。** 目前只有一个 `JdbcTemplate`，而且你自己定义之后，Spring Boot 就不会再自动创建默认的那个。保留它是为了和 SCM 的写法一致：SCM 有多个数据源，必须用 `@Qualifier` 区分。
+
+#### 6.3 不写 `@Qualifier` 会怎样
+
+有两个同类型 Bean 又没指定时，启动报错：
+
+```
+NoUniqueBeanDefinitionException: expected single matching bean but found 2: psMasterJdbc,psSlaveJdbc
+```
+
+#### 6.4 `@Primary`：指定默认 Bean
+
+```java
+@Bean
+@Primary                                        // 没点名的注入点都拿它
+public JdbcTemplate psMasterJdbc(...) { ... }
+
+@Bean
+public JdbcTemplate psSlaveJdbc(...) { ... }
+```
+
+```java
+public OrderService(JdbcTemplate jdbc) { ... }                                // 得到 psMasterJdbc
+public ReportService(@Qualifier("psSlaveJdbc") JdbcTemplate jdbc) { ... }     // 得到 psSlaveJdbc
+```
+
+- **优先级**：`@Qualifier` 高于 `@Primary`。点了名就按名字给，没点名才用默认的
+- 常见用法：主库标 `@Primary`，只读查询用 `@Qualifier` 点名从库
+
+#### 6.5 Bean 名字的其他来源
+
+| 写法 | Bean 名 |
+|---|---|
+| `@Bean public JdbcTemplate psSlaveJdbc()` | 方法名 `psSlaveJdbc` |
+| `@Bean("slaveJdbc")` | 显式指定的 `slaveJdbc` |
+| `@Service public class OutletService` | 类名首字母小写 `outletService` |
+
+#### 6.6 按参数名兜底匹配（不建议依赖）
+
+不写 `@Qualifier` 时，如果有多个候选，Spring 会再拿**参数名**和 Bean 名比一次。参数恰好叫 `psSlaveJdbc` 也能注入成功。
+
+但这要求编译时保留参数名（`-parameters`，Spring Boot 默认会开）。重命名参数时这个匹配会悄悄失效，所以要指定就明确写 `@Qualifier`。
+
+#### 6.7 `@Resource`：JDK 自带的按名注入
+
+```java
+@Resource(name = "psSlaveJdbc")
+private JdbcTemplate psJdbc;
+```
+
+| 注解 | 来源 | 默认匹配方式 |
+|---|---|---|
+| `@Autowired` (+ `@Qualifier`) | Spring | 先按类型，再按名字 |
+| `@Resource` | Jakarta（JDK 规范） | 先按名字，再按类型 |
+
+`@Resource` 不能用在构造器上，只能用在字段和 setter 上。项目里统一用构造器注入，所以用 `@Qualifier`。
+
+#### 6.8 自定义限定注解（了解）
+
+字符串名字写错了，编译器不会报错，要到启动时才发现。可以把它包成一个注解：
+
+```java
+@Target({ElementType.PARAMETER, ElementType.FIELD, ElementType.METHOD})
+@Retention(RetentionPolicy.RUNTIME)
+@Qualifier
+public @interface SlaveDb {}
+```
+
+```java
+@Bean @SlaveDb
+public JdbcTemplate psSlaveJdbc(...) { ... }        // 定义时标上
+
+public OutletService(@SlaveDb JdbcTemplate jdbc)    // 注入时用注解代替字符串
+```
+
+数据源很多的大项目会这样写，小项目直接用字符串就够了。
 
 ---
 
