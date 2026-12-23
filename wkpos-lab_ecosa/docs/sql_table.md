@@ -51,7 +51,7 @@ PrestaShop 的订单主表，所有渠道的订单都在这里，金额和状态
 | `id_sales` | varchar(16) | 是 | 销售人员标识                                                            |
 | `id_customer` | int unsigned | 否 | 客户                                                                |
 | `id_cart` | int unsigned | 否 | 生成该订单的购物车                                                         |
-| `id_currency` | int unsigned | 否 | 下单币种，关联 `ps_currency.id_currency`。AU 库：1=EUR（停用），2=USD，3=CAD，4=HKD（停用），5=AUD，6=NZD，7=JPY。订单实际只用到 5 个：AUD、NZD、USD、JPY、CAD（2026-12-23 查询）。各站点的 id 不通用 |
+| `id_currency` | int unsigned | 否 | 下单币种，关联 `ps_currency.id_currency`。<br/>AU 库：1=EUR（停用），2=USD，3=CAD，4=HKD（停用），5=AUD，6=NZD，7=JPY。<br/>订单实际只用到 5 个：AUD、NZD、USD、JPY、CAD。各站点的 id 不通用 |
 | `id_address_delivery` | int unsigned | 否 | 收货地址                                                              |
 | `id_address_invoice` | int unsigned | 否 | 账单地址                                                              |
 | `pending_id_cart` | int unsigned | 是 | 待处理的购物车，可能和换货、改单有关                                                |
@@ -71,6 +71,23 @@ PrestaShop 的订单主表，所有渠道的订单都在这里，金额和状态
 | `flag_excel` | enum('0','1') | 否 | 是否已导出 Excel |
 | `exclude_cogs` | tinyint(1) | 否 | 是否不计入 COGS（销售成本） |
 | `refund_session_data` | text | 是 | 退款过程的临时数据 |
+
+#### current_state
+| id | OrderState | 含义 |
+|---|---|---|
+| 3 | `PROCESSING` | 处理中 |
+| 4 | `SHIPPED` | 已发货 |
+| 5 | `COMPLETED` | 已完成 |
+| 6 | `CANCELED` | 已取消 |
+| 7 | `REFUNDED` | 已退款 |
+| 9 | `ON_BACKORDER` | 缺货待补 |
+| 19 | `PARTIALLY_SHIPPED` | 部分发货 |
+| 20 | `REFUNDED_NOT_RETURN_TO_STOCK` | 已退款，商品不退回库存 |
+| 22 | `PENDING_EXCHANGE_PAYMENT` | 换货待付款 |
+| 25 | `ON_HOLD` | 暂停处理 |
+| 33 | `PENDING_REFUND` | 待退款 |
+| 34 | `PENDING_EXCHANGE` | 待换货 |
+| 35 | `WAITING_FOR_PAYMENT` | 等待付款 |
 
 ### 支付
 
