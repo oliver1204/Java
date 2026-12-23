@@ -38,29 +38,27 @@ PrestaShop 的订单主表，所有渠道的订单都在这里，金额和状态
 
 ### 标识和关联
 
-| 字段 | 类型 | 可空 | 含义 |
-|---|---|---|---|
-| `id_order` | int unsigned | 否 | 本表主键，自增 |
-| `mg_id_order` | int | 是 | 对应 Magento 的 `mg_sales_flat_order.entity_id`，应为旧系统迁移来的订单 |
-| `reference` | varchar(20) | 是 | 订单号，给人看的。数据库不保证唯一 |
-| `id_shop_group` | int unsigned | 否 | 店铺组 |
-| `id_shop` | int unsigned | 否 | PrestaShop 店铺，不是 POS 门店 |
+| 字段 | 类型 | 可空 | 含义                                                                |
+|---|---|---|-------------------------------------------------------------------|
+| `id_order` | int unsigned | 否 | 本表主键，自增                                                           |
+| `mg_id_order` | int | 是 | 对应 Magento 的 `mg_sales_flat_order.entity_id`，应为旧系统迁移来的订单          |
+| `reference` | varchar(20) | 是 | 订单号，给人看的。数据库不保证唯一，和 ps_wkpos_order 的 reference 是同一个值                                                |
+| `id_shop_group` | int unsigned | 否 | 店铺组                                                               |
+| `id_shop` | int unsigned | 否 | PrestaShop 店铺，不是 POS 门店                                           |
 | `id_location` | int | 否 | 零售门店的仓库编号，对应 `ps_wkpos_outlets.id_warehouse`，不是 `id_wkpos_outlet` |
-| `id_carrier` | int unsigned | 否 | 承运商 |
-| `id_lang` | int unsigned | 否 | 下单时使用的语言 |
-| `id_sales` | varchar(16) | 是 | 销售人员标识 |
-| `id_customer` | int unsigned | 否 | 客户 |
-| `id_cart` | int unsigned | 否 | 生成该订单的购物车 |
-| `id_currency` | int unsigned | 否 | 下单币种 |
-| `id_address_delivery` | int unsigned | 否 | 收货地址 |
-| `id_address_invoice` | int unsigned | 否 | 账单地址 |
-| `pending_id_cart` | int unsigned | 是 | 待处理的购物车，可能和换货、改单有关 |
-| `secure_key` | varchar(32) | 否 | 客户安全密钥，用于校验订单归属。不要返回给前端 |
+| `id_carrier` | int unsigned | 否 | 承运商                                                               |
+| `id_lang` | int unsigned | 否 | 下单时使用的语言                                                          |
+| `id_sales` | varchar(16) | 是 | 销售人员标识                                                            |
+| `id_customer` | int unsigned | 否 | 客户                                                                |
+| `id_cart` | int unsigned | 否 | 生成该订单的购物车                                                         |
+| `id_currency` | int unsigned | 否 | 下单币种，关联 `ps_currency.id_currency`。AU 库：1=EUR（停用），2=USD，3=CAD，4=HKD（停用），5=AUD，6=NZD，7=JPY。订单实际只用到 5 个：AUD、NZD、USD、JPY、CAD（2026-12-23 查询）。各站点的 id 不通用 |
+| `id_address_delivery` | int unsigned | 否 | 收货地址                                                              |
+| `id_address_invoice` | int unsigned | 否 | 账单地址                                                              |
+| `pending_id_cart` | int unsigned | 是 | 待处理的购物车，可能和换货、改单有关                                                |
+| `secure_key` | varchar(32) | 否 | 客户安全密钥，用于校验订单归属。不要返回给前端                                           |
 
-- reference 和 ps_wkpos_order 的 reference 是同一个值，客户的订单id
 - ps_wkpos_outlets.id_warehouse 仓库编号，这个门店对应哪个仓库
 - ps_orders.id_location 门店的仓库编号，存的就是门店的 id_warehouse，线上订单没有门店，是 0。
-
 
 ### 状态和标记
 
