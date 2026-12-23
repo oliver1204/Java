@@ -27,9 +27,16 @@
       <el-table-column label="仓库 ID" width="100">
         <template #default="{ row }">{{ row.idWarehouse ?? '—' }}</template>
       </el-table-column>
+      <el-table-column prop="phone" label="电话" width="90" />
+      <el-table-column prop="timezone" label="时区" width="90" />
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
           <el-tag :type="row.active ? 'success' : 'info'">{{ row.active ? '营业中' : '已停用' }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="110" fixed="right">
+        <template #default="{ row }">
+          <el-button  link type="primary" @click.stop="viewOrders(row)">查看订单</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -44,7 +51,7 @@
         <el-descriptions-item label="仓库 ID">{{ detail.idWarehouse ?? '—' }}</el-descriptions-item>
         <el-descriptions-item label="状态">{{ detail.active ? '营业中' : '已停用' }}</el-descriptions-item>
         <el-descriptions-item label="电话">{{ detail.phone }}</el-descriptions-item>
-        <el-descriptions-item label="州">{{ detail.timezone ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="时区">{{ detail.timezone ?? '—' }}</el-descriptions-item>
       </el-descriptions>
       <details class="raw">
         <summary>后端返回的原始 JSON</summary>
@@ -57,6 +64,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { http } from '../api/http'
 import { getOutlet, listOutlets, type Outlet } from '../api/outlet'
@@ -93,6 +101,11 @@ async function openDetail(row: Outlet) {
   }
 }
 
+const router = useRouter()
+function viewOrders(row: Outlet) {
+  router.push({ name: 'outlet-orders', params: { id: row.id } })
+}
+
 // ---- 手动输入 id 查询，用来观察 404 / 400 ----
 const lookupId = ref('')
 async function lookup() {
@@ -123,14 +136,64 @@ onMounted(load)
 </script>
 
 <style scoped>
-.page { max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
-.page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-h1 { margin: 0; font-size: 22px; }
-.sub { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 13px; }
-.toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 20px 0 12px; }
-.lookup { display: flex; gap: 8px; width: min(100%, 360px); }
-.table { width: 100%; cursor: pointer; }
-.hint { color: var(--el-text-color-secondary); font-size: 12px; }
-.raw { margin-top: 16px; font-size: 12px; }
-.raw pre { background: var(--el-fill-color-light); padding: 12px; border-radius: 6px; overflow-x: auto; }
+.page {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.sub {
+  margin: 4px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0 12px;
+}
+
+.lookup {
+  display: flex;
+  gap: 8px;
+  width: min(100%, 360px);
+}
+
+.table {
+  width: 100%;
+  cursor: pointer;
+}
+
+.hint {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.raw {
+  margin-top: 16px;
+  font-size: 12px;
+}
+
+.raw pre {
+  background: var(--el-fill-color-light);
+  padding: 12px;
+  border-radius: 6px;
+  overflow-x: auto;
+}
 </style>

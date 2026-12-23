@@ -79,4 +79,5 @@ public class OutletController {
         .orElseGet(() -> ResponseEntity.notFound().build());
 
   }
+
 }

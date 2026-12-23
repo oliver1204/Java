@@ -1,5 +1,8 @@
 package com.ecosa.lab.outlet.domain;
 
+import java.time.DateTimeException;
+import java.time.ZoneId;
+
 /**
  * 一家线下门店，对应 PS 表 ps_wkpos_outlets 的一行（只取了需要的列）。
  *
@@ -30,6 +33,18 @@ public record Outlet(
     String phone,
     String timezone
 ) {
+  private static final ZoneId DEFAULT_ZONE = ZoneId.of("Australia/Sydney");
+
+  public ZoneId zoneId() {
+    if (this.timezone == null || this.timezone.isBlank()) {
+      return DEFAULT_ZONE;
+    }
+    try {
+      return ZoneId.of(this.timezone);
+    } catch (DateTimeException e) {
+      return DEFAULT_ZONE;
+    }
+  }
 }
 
 

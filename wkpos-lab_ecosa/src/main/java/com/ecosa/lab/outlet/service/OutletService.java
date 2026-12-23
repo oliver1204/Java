@@ -67,7 +67,6 @@ public class OutletService {
     );
   }
 
-
   /**
    * 所有门店，按 id 排序。
    */
@@ -114,7 +113,9 @@ public class OutletService {
   }
 
   public int countOutlets() {
-    return psJdbc.queryForObject("SELECT COUNT(*) FROM ps_wkpos_outlets", Integer.class);
+    return psJdbc.queryForObject(
+        "SELECT COUNT(*) FROM ps_wkpos_outlets",
+        Integer.class);
   }
 
 }
