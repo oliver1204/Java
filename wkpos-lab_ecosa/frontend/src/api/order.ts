@@ -1,7 +1,7 @@
 import type { TagProps } from 'element-plus'
 import { http } from './http'
 
-/** 对应后端 com.ecosa.lab.order.domain.OrderState 枚举（UNKNOWN 只出现在返回值里） */
+/** 对应后端 com.ecosa.lab.order.domain.OrderState 枚举；UNKNOWN 也能当筛选条件，后端按"不在已知状态里"查 */
 export const ORDER_STATES = [
   'COMPLETED',
   'REFUNDED',
@@ -71,6 +71,8 @@ export interface OrderQuery {
   page?: number
   size?: number
   state?: OrderState
+  /** 订单号，精确匹配 */
+  reference?: string
 }
 
 /** GET /api/outlets/{outletId}/orders → OrderController.getPosOrders()；不传日期时后端默认最近 30 天 */
@@ -82,30 +84,38 @@ export async function listOrders(
   return data
 }
 
-/**
- * 订单行：一个商品买了几件、单价多少（对应 ps_order_detail 的一行）。
- * 金额按含税价，和门店小票一致；reference 是 SKU，PS 里可能为空。
- */
+/** 对应后端 OrderLine record：订单里的一个商品行 */
 export interface OrderLine {
-  id: number
   productId: number
-  productAttributeId: number
-  reference: string | null
-  name: string
-  quantity: number
-  quantityRefunded: number
-  unitPrice: number
-  totalPrice: number
+  productName: string
+  productQuantity: number
+  originalPrice: number | null
+  unitPrice: number | null
 }
 
-/** 订单详情 = 订单头（和列表行同结构）+ 订单行 */
-export interface PosOrderDetail {
-  order: PosOrder
-  lines: OrderLine[]
+/** 对应后端 OrderDetail record（GET /api/outlets/{outletId}/orders/{orderId}）：订单头 + 商品行列表 */
+export interface OrderDetail {
+  posOrderId: number
+  orderId: number
+  reference: string
+  storeName: string | null
+  customerFirstname: string | null
+  customerLastname: string | null
+  address: string | null
+  stateId: number
+  state: OrderState
+  stateName: string | null
+  payment: string | null
+  orderDate: string
+  currency: string | null
+  orderLines: OrderLine[]
+  shippingPrice: number | null
+  /** 整单优惠总额（ps_orders.total_discounts）。大部分已体现在商品行的单价里（原价 − 单价），不要再从小计里减一次 */
+  discountPrice: number | null
 }
 
-/** GET /api/outlets/{outletId}/orders/{orderId}；orderId 是列表里的 id（id_wkpos_order），订单不属于该门店时后端应回 404 */
-export async function getOrder(outletId: number, orderId: number): Promise<PosOrderDetail> {
-  const { data } = await http.get<PosOrderDetail>(`/outlets/${outletId}/orders/${orderId}`)
+/** orderId 是列表里的 id（id_wkpos_order）；订单不属于该门店时后端回 404 */
+export async function getOrder(outletId: number, orderId: number): Promise<OrderDetail> {
+  const { data } = await http.get<OrderDetail>(`/outlets/${outletId}/orders/${orderId}`)
   return data
 }
