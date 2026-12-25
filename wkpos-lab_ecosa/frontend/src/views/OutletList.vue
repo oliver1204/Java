@@ -34,9 +34,10 @@
           <el-tag :type="row.active ? 'success' : 'info'">{{ row.active ? '营业中' : '已停用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="110" fixed="right">
+      <el-table-column label="操作" width="150" fixed="right">
         <template #default="{ row }">
-          <el-button  link type="primary" @click.stop="viewOrders(row)">查看订单</el-button>
+          <el-button link size="small" type="primary" @click.stop="viewOrders(row)">查看订单</el-button>
+          <el-button link size="small" type="primary" @click.stop="viewDailyReport(row)">日报</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -104,6 +105,10 @@ async function openDetail(row: Outlet) {
 const router = useRouter()
 function viewOrders(row: Outlet) {
   router.push({ name: 'outlet-orders', params: { id: row.id } })
+}
+
+function viewDailyReport(row: Outlet) {
+  router.push({ name: 'outlet-daily-report', params: { id: row.id } })
 }
 
 // ---- 手动输入 id 查询，用来观察 404 / 400 ----

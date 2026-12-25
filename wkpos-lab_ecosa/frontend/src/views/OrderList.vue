@@ -49,7 +49,7 @@
         </el-table-column>
         <el-table-column label="操作" width="110" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" @click.stop="openOrder(row)">订单详情</el-button>
+            <el-button link size="small" type="primary" @click.stop="openOrder(row)">订单详情</el-button>
           </template>
         </el-table-column>
       </el-table>
