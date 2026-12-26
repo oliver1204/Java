@@ -1,15 +1,13 @@
 package com.ecosa.lab.order.service;
 
-import com.ecosa.lab.order.domain.OrderDetail;
-import com.ecosa.lab.order.domain.OrderLine;
-import com.ecosa.lab.order.domain.OrderState;
-import com.ecosa.lab.order.domain.PosOrder;
+import com.ecosa.lab.order.domain.*;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -93,29 +91,62 @@ public class OrderService {
     FROM ps_orders AS o
     JOIN ps_wkpos_order w ON w.id_order = o.id_order
     JOIN ps_order_detail detail ON o.id_order = detail.id_order
-   
+    
     WHERE w.id_wkpos_outlet = ? AND w.id_wkpos_order = ?
     """;
 
   public Optional<OrderDetail> findOrderDetail(int outletId, int orderId) {
     return psJdbc.query(
-      SELECT_ORDER_DETAIL + WHERE_ORDER_DETAIL,
-      (rs, rowNum) -> mapOrderDetail(rs),
-      outletId,
-      orderId
-    ).stream().findFirst() // Optional<OrderDetail>，lines 是空的
+        SELECT_ORDER_DETAIL + WHERE_ORDER_DETAIL,
+        (rs, rowNum) -> mapOrderDetail(rs),
+        outletId,
+        orderId
+      ).stream().findFirst() // Optional<OrderDetail>，lines 是空的
       .map(orderDetail -> orderDetail.withLines(
-        findOrderLineDetail(outletId, orderId)
+          findOrderLineDetail(outletId, orderId)
         )
       ); // 查到订单头才会执行：查商品行并换上
   }
 
   public List<OrderLine> findOrderLineDetail(int outletId, int orderId) {
     return psJdbc.query(
-      SELECT_ORDER_PRODUCT_DETAIL +  WHERE_ORDER_PRODUCT_DETAIL,
+      SELECT_ORDER_PRODUCT_DETAIL + WHERE_ORDER_PRODUCT_DETAIL,
       (rs, rowNum) -> mapOrderLineDetail(rs),
       outletId,
       orderId
+    );
+  }
+
+  private static final String SQL_DAY_ORDER = """
+    SELECT w.id_wkpos_outlet,
+      o.current_state,
+      o.payment,
+      o.total_paid_tax_incl,
+      w.order_date
+    FROM ps_wkpos_order w
+    JOIN ps_orders o ON o.id_order = w.id_order
+    WHERE w.id_wkpos_outlet = ?
+      AND w.order_date >= ?
+      AND w.order_date <  ?
+    """;
+
+  public List<DayOrder> findDayOrders(int outlet, LocalDate date) {
+
+    return psJdbc.query(SQL_DAY_ORDER,
+      (rs, rowNum) -> mapDayOrder(rs),
+      outlet,
+      date,
+      date.plusDays(1)
+    );
+  }
+
+  private static DayOrder mapDayOrder(ResultSet rs) throws SQLException {
+    int stateId = rs.getInt("current_state");
+    return new DayOrder(
+      OrderState.fromId(stateId),
+      rs.getString("payment"),
+      rs.getBigDecimal("total_paid_tax_incl"),
+      rs.getObject("order_date", LocalDateTime.class)
     );
   }
 

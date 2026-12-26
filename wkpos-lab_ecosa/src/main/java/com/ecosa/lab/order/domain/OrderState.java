@@ -9,29 +9,38 @@ import java.util.Map;
  * @author Oliver
  */
 public enum OrderState {
-  COMPLETED(5),
-  REFUNDED(7),
-  PROCESSING(3),
-  PARTIALLY_SHIPPED(19),
-  REFUNDED_NOT_RETURN_TO_STOCK(20),
-  ON_BACKORDER(9),
-  PENDING_EXCHANGE(34),
-  PENDING_REFUND(33),
-  SHIPPED(4),
-  ON_HOLD(25),
-  CANCELED(6),
-  WAITING_FOR_PAYMENT(35),
-  PENDING_EXCHANGE_PAYMENT(22),
-  UNKNOWN(0);
+  COMPLETED(5, OrderCategory.SALE),
+  PROCESSING(3, OrderCategory.SALE),
+  SHIPPED(4, OrderCategory.SALE),
+  PARTIALLY_SHIPPED(19, OrderCategory.SALE),
+  ON_BACKORDER(9, OrderCategory.SALE),
+  PENDING_EXCHANGE(34, OrderCategory.SALE),
+  PENDING_EXCHANGE_PAYMENT(22, OrderCategory.SALE),
+
+  REFUNDED(7, OrderCategory.REFUND),
+  REFUNDED_NOT_RETURN_TO_STOCK(20, OrderCategory.REFUND),
+  PENDING_REFUND(33, OrderCategory.REFUND),
+
+  ON_HOLD(25, OrderCategory.EXCLUDED),
+  CANCELED(6, OrderCategory.EXCLUDED),
+  WAITING_FOR_PAYMENT(35, OrderCategory.EXCLUDED),
+  UNKNOWN(0, OrderCategory.EXCLUDED);
 
   private final int id;
+  private final OrderCategory orderCategory;
 
-  OrderState(int id) {
+
+  OrderState(int id, OrderCategory orderCategory) {
     this.id = id;
+    this.orderCategory = orderCategory;
   }
 
   public int getId() {
     return id;
+  }
+
+  public OrderCategory getOrderCategory() {
+    return orderCategory;
   }
 
   public static List<Integer> knownIds() {

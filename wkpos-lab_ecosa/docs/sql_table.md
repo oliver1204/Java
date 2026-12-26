@@ -73,21 +73,21 @@ PrestaShop 的订单主表，所有渠道的订单都在这里，金额和状态
 | `refund_session_data` | text | 是 | 退款过程的临时数据 |
 
 #### current_state
-| id | OrderState | 含义 |
-|---|---|---|
-| 3 | `PROCESSING` | 处理中 |
-| 4 | `SHIPPED` | 已发货 |
-| 5 | `COMPLETED` | 已完成 |
-| 6 | `CANCELED` | 已取消 |
-| 7 | `REFUNDED` | 已退款 |
-| 9 | `ON_BACKORDER` | 缺货待补 |
-| 19 | `PARTIALLY_SHIPPED` | 部分发货 |
-| 20 | `REFUNDED_NOT_RETURN_TO_STOCK` | 已退款，商品不退回库存 |
-| 22 | `PENDING_EXCHANGE_PAYMENT` | 换货待付款 |
-| 25 | `ON_HOLD` | 暂停处理 |
-| 33 | `PENDING_REFUND` | 待退款 |
-| 34 | `PENDING_EXCHANGE` | 待换货 |
-| 35 | `WAITING_FOR_PAYMENT` | 等待付款 |
+| id | OrderState | 含义                         |
+|---|---|----------------------------|
+| 3 | `PROCESSING` | 处理中, 订单已付款，正在备货或准备发货，但还没发出 |
+| 4 | `SHIPPED` | 已发货                        |
+| 5 | `COMPLETED` | 已完成                        |
+| 6 | `CANCELED` | 已取消                        |
+| 7 | `REFUNDED` | 已退款                        |
+| 9 | `ON_BACKORDER` | 缺货待补,顾客已经付了钱，只是货还没发        |
+| 19 | `PARTIALLY_SHIPPED` | 部分发货                       |
+| 20 | `REFUNDED_NOT_RETURN_TO_STOCK` | 已退款，商品不退回库存                |
+| 22 | `PENDING_EXCHANGE_PAYMENT` | 换货待付款                      |
+| 25 | `ON_HOLD` | 暂停处理。挂起的订单还在，没取消也没退款，只是暂时不往下走（不备货、不发货），要等某件事解决了再恢复。                      |
+| 33 | `PENDING_REFUND` | 待退款                        |
+| 34 | `PENDING_EXCHANGE` | 待换货                        |
+| 35 | `WAITING_FOR_PAYMENT` | 等待付款                       |
 
 ### 支付
 
