@@ -1,0 +1,136 @@
+@startuml domain
+' 使用内置布局引擎，不需要安装 Graphviz
+!pragma layout smetana
+
+title wkpos-lab domain 属性图（每个业务有哪些 record，各包含哪些属性）
+
+top to bottom direction
+hide empty members
+hide circle
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+skinparam nodesep 40
+skinparam ranksep 50
+
+package "门店 outlet.domain" as OUTLET #EAFBEA {
+  class Outlet <<record>> {
+    id : int
+    name : String
+    city : String
+    postcode : String
+    idWarehouse : Integer（可为 null）
+    active : boolean
+    phone : String
+    timezone : String
+    --
+    zoneId() : ZoneId
+  }
+  class OutletSummary <<record>> {
+    id : int
+    name : String
+    active : boolean
+  }
+}
+
+package "订单 order.domain" as ORDER #FFF6E0 {
+  class PosOrder <<record>> {
+    id : int
+    reference : String（订单号）
+    orderDate : LocalDateTime
+    totalPaid : BigDecimal
+    stateId : int
+    state : OrderState
+    stateName : String
+    payment : String
+  }
+  class OrderDetail <<record>> {
+    posOrderId : int
+    orderId : int
+    reference : String
+    storeName : String
+    customerFirstname : String
+    customerLastname : String
+    address : String
+    stateId : int
+    state : OrderState
+    stateName : String
+    payment : String
+    orderDate : LocalDateTime
+    currency : String
+    orderLines : List<OrderLine>
+    shippingPrice : BigDecimal
+    discountPrice : BigDecimal
+    --
+    withLines(orderLines) : OrderDetail
+  }
+  class DayOrder <<record>> {
+    state : OrderState
+    payment : String
+    totalPaid : BigDecimal
+    orderDate : LocalDateTime
+  }
+  class OrderLine <<record>> {
+    productId : int
+    productName : String
+    productQuantity : int
+    originalPrice : BigDecimal
+    unitPrice : BigDecimal
+  }
+  class OrderState <<enum>> {
+    id : int
+    orderCategory : OrderCategory
+  }
+  class OrderCategory <<enum>> {
+    SALE
+    REFUND
+    EXCLUDED
+  }
+}
+
+package "日报 report.domain" as REPORT #EAF4FF {
+  class DailyReport <<record>> {
+    date : LocalDate
+    outletId : int
+    orderCount : int
+    avgOrderValue : BigDecimal
+    salesTotal : BigDecimal（含退款单）
+    refundTotal : BigDecimal
+    netSales : BigDecimal
+    byPayment : Map<String, BigDecimal>
+    byHour : Map<Integer, BigDecimal>
+  }
+}
+
+package "通用 common.domain" as COMMON #F3ECFF {
+  class "PageResult<T>" as PageResult <<record>> {
+    items : List<T>
+    total : long
+    page : int
+    size : int
+  }
+  class ApiError <<record>> {
+    code : String
+    message : String
+    path : String
+  }
+}
+
+' 实线 = 属性里包含对方
+OrderDetail "1" *-- "0..*" OrderLine : orderLines
+PosOrder --> OrderState : state
+OrderDetail --> OrderState : state
+DayOrder --> OrderState : state
+OrderState --> OrderCategory : orderCategory
+
+' 虚线 = 由对方的数据生成 / 作为泛型使用
+Outlet ..> OutletSummary : 精简成
+DayOrder ..> DailyReport : 汇总成
+PageResult ..> PosOrder : T = PosOrder
+
+legend bottom
+  实线：属性里包含对方（菱形 = 一对多）
+  虚线：没有直接持有对方，只是数据来源或泛型用法
+  横线下方是方法，不是属性
+endlegend
+@enduml
