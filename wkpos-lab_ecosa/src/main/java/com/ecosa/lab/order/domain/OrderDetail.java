@@ -21,7 +21,7 @@ public record OrderDetail(
   String payment,
   LocalDateTime orderDate,
   String currency,
-  List<OrderLine> orderLines,
+  List<OrderLine> orderLines, // 查订单头时还没有商品行，所以 mapOrderDetail 先用 List.of() 占位
   BigDecimal shippingPrice,
   BigDecimal discountPrice
 ) {

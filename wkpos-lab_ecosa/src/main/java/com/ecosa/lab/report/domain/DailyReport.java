@@ -11,7 +11,7 @@ import java.util.Map;
  * @param refundTotal 退款单金额
  * @param netSales    净销售额 = salesTotal − refundTotal
  * @param byPayment     按支付方式汇总的金额，key 是支付方式名
- * @param byHour      按小时统计的订单数，key 是 0–23 点
+ * @param byHour      按小时统计的销售金额，key 是 0–23 点
  * @author Oliver
  */
 public record DailyReport(

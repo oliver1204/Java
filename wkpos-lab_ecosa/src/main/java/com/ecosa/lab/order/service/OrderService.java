@@ -95,6 +95,9 @@ public class OrderService {
     WHERE w.id_wkpos_outlet = ? AND w.id_wkpos_order = ?
     """;
 
+  // 方式一：
+  // wither， 先占位，再 withLines(...)
+  // 适合场景： record，且对象先建好、后补数据
   public Optional<OrderDetail> findOrderDetail(int outletId, int orderId) {
     return psJdbc.query(
         SELECT_ORDER_DETAIL + WHERE_ORDER_DETAIL,
@@ -106,6 +109,18 @@ public class OrderService {
           findOrderLineDetail(outletId, orderId)
         )
       ); // 查到订单头才会执行：查商品行并换上
+  }
+
+  // 方式二：
+  // 把 lines 作为参数传给 mapper   record，字段较多时更简洁
+  public Optional<OrderDetail> findOrderDetail2(int outletId, int orderId) {
+    List<OrderLine> lines = findOrderLineDetail(outletId, orderId); // 先查商品行
+
+    return psJdbc.query(
+      SELECT_ORDER_DETAIL + WHERE_ORDER_DETAIL,
+      (rs, rowNum) -> mapOrderDetail2(rs, lines),   // mapper 里用 lines 替换 List.of(), 传 mapper
+      outletId, orderId
+    ).stream().findFirst(); // 不再需要 .map(withLines)
   }
 
   public List<OrderLine> findOrderLineDetail(int outletId, int orderId) {
@@ -194,6 +209,28 @@ public class OrderService {
       rs.getBigDecimal("total_discounts"));
   }
 
+  // 方式二：
+  private static OrderDetail mapOrderDetail2(ResultSet rs, List<OrderLine> lines) throws SQLException {
+    int stateId = rs.getInt("current_state");
+
+    return new OrderDetail(
+      rs.getInt("id_wkpos_order"),
+      rs.getInt("id_order"),
+      rs.getString("reference"),
+      rs.getString("store_name"),
+      rs.getString("firstname"),
+      rs.getString("lastname"),
+      rs.getString("address1"),
+      stateId,
+      OrderState.fromId(stateId),
+      rs.getString("state_name"),
+      rs.getString("payment"),
+      rs.getObject("order_date", LocalDateTime.class),
+      rs.getString("currency"),
+      lines, // ← 原来是 List.of()
+      rs.getBigDecimal("total_shipping_tax_incl"),
+      rs.getBigDecimal("total_discounts"));
+  }
 
   public int countOrders(int outletId, LocalDateTime start, LocalDateTime end, OrderState state, String reference) {
     Where w = buildWhere(outletId, start, end, state, reference);

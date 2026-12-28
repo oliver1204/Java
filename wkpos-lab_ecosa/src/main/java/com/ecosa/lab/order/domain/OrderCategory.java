@@ -14,4 +14,12 @@ public enum OrderCategory {
       case EXCLUDED -> false;
     };
   }
+
+  public boolean countsAsRefund() {
+    return switch (this) {
+      case REFUND -> true;
+      case SALE, EXCLUDED -> false;
+    };
+  }
+
 }

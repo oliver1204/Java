@@ -1,6 +1,7 @@
 package com.ecosa.lab.report.service;
 
 import com.ecosa.lab.order.domain.DayOrder;
+import com.ecosa.lab.order.domain.OrderCategory;
 import com.ecosa.lab.order.domain.OrderState;
 import com.ecosa.lab.order.service.OrderService;
 import com.ecosa.lab.report.domain.DailyReport;
@@ -16,12 +17,7 @@ import java.util.*;
  */
 @Service
 public class DailyReportService {
-  public final OrderService orderService;
-  private static final Set<OrderState> EXCLUDED = EnumSet.of(
-    OrderState.CANCELED, OrderState.WAITING_FOR_PAYMENT, OrderState.UNKNOWN);
-
-  private static final Set<OrderState> REFUND_STATES = EnumSet.of(
-    OrderState.REFUNDED, OrderState.REFUNDED_NOT_RETURN_TO_STOCK);
+  private final OrderService orderService;
 
   public DailyReportService(OrderService orderService) {
     this.orderService = orderService;
@@ -37,7 +33,9 @@ public class DailyReportService {
     Map<Integer, BigDecimal> byHour = new TreeMap<>();
 
     for(DayOrder order: orders) {
-      if(EXCLUDED.contains(order.state())) {
+      OrderCategory orderCategory = order.state().getOrderCategory();
+
+      if(!orderCategory.countsAsSale()) {
         continue;
       }
 
@@ -45,18 +43,37 @@ public class DailyReportService {
 
       orderCount++;
       salesTotal = salesTotal.add(amount);              // BigDecimal 不可变，结果必须赋值回去
-      if (REFUND_STATES.contains(order.state())) {
+      if (orderCategory.countsAsRefund()) {
         refundTotal = refundTotal.add(amount);
       }
+      /*
+        这行的作用是按「支付方式」分组累加金额，
+        相当于 SQL 的 GROUP BY payment + SUM(amount)。
+        map.merge(
+          key, // 分组依据
+          value, // 本单金额
+          remappingFunction // key 已存在时，新旧值怎么合并
+        )
+        BigDecimal old = byPayment.get(order.payment());
+        if (old == null) {
+          byPayment.put(order.payment(), amount);           // 第一次出现：直接放入，不调用 add
+        } else {
+          byPayment.put(order.payment(), old.add(amount));  // 已存在：累加后放回
+        }
 
-      byPayment.merge(order.payment(), amount, BigDecimal::add);
+        BigDecimal::add 是方法引用，等价于
+         (oldValue, newValue) -> oldValue.add(newValue)。
+       */
+      if(order.payment() != null) {
+        byPayment.merge(order.payment(), amount, BigDecimal::add);
+      }
       byHour.merge(order.orderDate().getHour(), amount, BigDecimal::add);
     }
 
     BigDecimal netSales = salesTotal.subtract(refundTotal);
     BigDecimal avgOrderValue = orderCount == 0
       ? BigDecimal.ZERO
-      : netSales.divide(BigDecimal.valueOf(orderCount), 2, RoundingMode.HALF_UP);
+      : salesTotal.divide(BigDecimal.valueOf(orderCount), 2, RoundingMode.HALF_UP);
 
     return new DailyReport(date, outletId, orderCount, avgOrderValue,
       salesTotal, refundTotal, netSales, byPayment, byHour);

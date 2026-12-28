@@ -1,0 +1,63 @@
+@startuml architecture
+' 使用内置布局引擎，不需要安装 Graphviz
+!pragma layout smetana
+
+title wkpos-lab 项目关系图（箭头 = 调用 / 依赖）
+
+top to bottom direction
+skinparam shadowing false
+skinparam defaultTextAlignment center
+skinparam packageStyle rectangle
+skinparam nodesep 40
+skinparam ranksep 50
+
+package "前端 Vue（frontend/src/views）" as FE #EAF4FF {
+  rectangle "OrderList.vue\nOrderDetail.vue" as OrderView
+  rectangle "DailyReport.vue" as ReportView
+  rectangle "OutletList.vue" as OutletView
+}
+
+package "Controller 层：接收 HTTP 请求" as WEB #EAFBEA {
+  rectangle "**OrderController**\n/{outletId}/orders\n/{outletId}/orders/{orderId}" as OrderC
+  rectangle "**DailyReportController**\n/{outletId}/daily-report" as ReportC
+  rectangle "**OutletController**\n/  /{id}  /count  /{id}/summary" as OutletC
+}
+
+package "Service 层：业务逻辑 + SQL" as SVC #FFF6E0 {
+  rectangle "**DailyReportService**\n汇总日报" as ReportS
+  rectangle "**OrderService**\n查订单" as OrderS
+  rectangle "**OutletService**\n查门店" as OutletS
+}
+
+package "数据访问" as DATA #F3ECFF {
+  rectangle "**JdbcTemplate**\npsSlaveJdbc" as Jdbc
+  database "PrestaShop 数据库\nps_wkpos_outlets\nps_wkpos_order\nps_orders\nps_order_detail 等" as DB
+}
+
+' 前端 -> Controller
+OrderView --> OrderC : HTTP
+ReportView --> ReportC : HTTP
+OutletView --> OutletC : HTTP
+
+' Controller -> Service（橙色：先查门店是否存在）
+OrderC --> OrderS
+ReportC --> ReportS
+OutletC --> OutletS
+OrderC -[#E67E22]-> OutletS
+ReportC -[#E67E22]-> OutletS
+
+' Service -> Service：日报复用订单查询
+ReportS --> OrderS : findDayOrders
+
+' Service -> 数据库
+OrderS --> Jdbc
+OutletS --> Jdbc
+Jdbc --> DB : SQL
+
+legend bottom
+  所有接口的前缀都是 /api/outlets
+  橙色箭头：先通过 OutletService 查门店，查不到就抛 NotFoundException，
+  由 GlobalExceptionHandler 统一转成 404 + ApiError
+  图中省略：订单页和日报页也会调用 OutletController 获取门店信息
+endlegend
+@enduml
