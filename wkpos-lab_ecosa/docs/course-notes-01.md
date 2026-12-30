@@ -9,7 +9,7 @@
 | [第 1 课](#第-1-课门店outlet) | 门店列表、门店详情 | ✅ |
 | 第 2 课 | 某门店的 POS 订单列表（按日期筛选、分页） | ⬜ |
 | 第 3 课 | 订单详情（订单行 + 状态） | ⬜ |
-| 第 4 课 | 门店日报汇总 | ⬜ |
+| [第 4 课](#第-4-课门店日报汇总) | 门店日报汇总 | 🔄 进行中 |
 | 第 5 课 | 给日报计算写测试 | ⬜ |
 | 第 6 课 | 日报快照写入自己的库 | ⬜ |
 | 第 7 课 | 每天自动生成日报 | ⬜ |
@@ -894,3 +894,217 @@ git add wkpos-lab_ecosa                                  # 作为普通文件（
 ```
 
 对应提交是 `Add wkpos-lab_ecosa as regular files instead of nested repo`。提交前确认过 `application.yml` 的密码来自环境变量 `${PS_DB_PASSWORD}`，没有明文提交。
+
+
+---
+
+## 第 4 课：门店日报汇总
+
+> 本课功能：按门店当地的“一天”统计订单，生成门店日报。
+
+> 已记录的知识点：`LocalDate` / `LocalDateTime` / `ZonedDateTime` 转换、`ZoneId`、时区换算、静态工厂方法 `of`。
+
+---
+
+### 一、本课提出的问题一览
+
+| # | 问题 | 对应知识点 |
+|---|---|---|
+| 1 | `toDbTime` 这段代码为什么报错？ | 时区换算、`ZoneId`、方法参数类型 |
+| 2 | `LocalDate` 怎么变成 `LocalDateTime`？ | `atStartOfDay`、`atTime` |
+| 3 | `ZoneId.of(this.timezone)` 是什么意思？ | 字符串转时区对象、异常兜底 |
+| 4 | `.of` 是什么语法？ | 静态工厂方法 |
+
+---
+
+### 二、几个时间类型的区别
+
+| 类型 | 包含什么 | 例子 |
+|---|---|---|
+| `LocalDate` | 只有日期 | `2026-01-15` |
+| `LocalTime` | 只有时间 | `14:30` |
+| `LocalDateTime` | 日期 + 时间，**不带时区** | `2026-01-15T14:30` |
+| `ZonedDateTime` | 日期 + 时间 + 时区，能确定唯一时刻 | `2026-01-15T14:30+11:00[Australia/Sydney]` |
+| `ZoneId` | 时区本身，包含偏移量和夏令时规则 | `Australia/Sydney` |
+
+`LocalDateTime` 不知道自己属于哪个时区，所以不能直接做时区换算，必须先变成 `ZonedDateTime`。
+
+---
+
+### 三、`LocalDate` 转 `LocalDateTime`（问题 2）
+
+转换就是给日期补上时间：
+
+```java
+LocalDate date = LocalDate.of(2026, 1, 15);
+
+date.atStartOfDay();                    // 2026-01-15T00:00，当天零点（最常用）
+date.atTime(14, 30);                    // 2026-01-15T14:30
+date.atTime(14, 30, 45);                // 2026-01-15T14:30:45
+date.atTime(LocalTime.NOON);            // 2026-01-15T12:00
+LocalDateTime.of(date, LocalTime.NOON); // 和上一行效果相同
+```
+
+反过来用 `dateTime.toLocalDate()`。
+
+`atStartOfDay` 有两个版本，返回类型不同：
+
+| 写法 | 返回类型 | 什么时候用 |
+|---|---|---|
+| `date.atStartOfDay()` | `LocalDateTime` | 只补零点，不涉及时区 |
+| `date.atStartOfDay(zone)` | `ZonedDateTime` | 后面还要做时区换算 |
+
+---
+
+### 四、门店时间与数据库时间的换算（问题 1）
+
+数据库的 `order_date` 存的是悉尼时间，而日报要按门店当地的“一天”统计，所以查询前要把门店的零点换算成悉尼时间。
+
+#### 4.1 错误写法
+
+```java
+return LocalDate.of(date).atStartOfDay(zone)
+    .withZoneSameInstant("\"Australia/Sydney\"").toLocalDateTime();
+```
+
+| 错误 | 类型 | 原因 |
+|---|---|---|
+| `LocalDate.of(date)` | 编译错误 | `date` 已经是 `LocalDate`，也没有接收 `LocalDate` 的 `of` 方法 |
+| `withZoneSameInstant("...")` | 编译错误 | 参数必须是 `ZoneId`，不能传 `String` |
+| `"\"Australia/Sydney\""` | 运行时错误 | 转义引号成了内容的一部分，传给 `ZoneId.of` 会抛 `DateTimeException` |
+
+#### 4.2 正确写法（`OrderService`）
+
+```java
+private static final ZoneId DB_ZONE = ZoneId.of("Australia/Sydney");
+
+// 门店某天的 0 点 → 悉尼时间
+private static LocalDateTime toDbTime(LocalDate date, ZoneId zone) {
+  return date.atStartOfDay(zone).withZoneSameInstant(DB_ZONE).toLocalDateTime();
+}
+
+// 悉尼时间 → 门店时间
+private static LocalDateTime toOutletTime(LocalDateTime dbTime, ZoneId zone) {
+  return dbTime.atZone(DB_ZONE).withZoneSameInstant(zone).toLocalDateTime();
+}
+```
+
+以奥克兰门店的 `2026-01-15` 为例：
+
+| 步骤 | 结果 |
+|---|---|
+| `date.atStartOfDay(zone)` | `2026-01-15T00:00+13:00[Pacific/Auckland]` |
+| `.withZoneSameInstant(DB_ZONE)` | `2026-01-14T22:00+11:00[Australia/Sydney]` |
+| `.toLocalDateTime()` | `2026-01-14T22:00` |
+
+#### 4.3 `withZoneSameInstant` vs `withZoneSameLocal`
+
+| 方法 | 保持不变的是 | 奥克兰 `00:00` 转悉尼的结果 |
+|---|---|---|
+| `withZoneSameInstant` | 实际时刻 | 前一天 `22:00`（正确） |
+| `withZoneSameLocal` | 钟面时间 | 仍是 `00:00`，实际时刻变了 |
+
+#### 4.4 查询一整天：左闭右开区间
+
+```java
+LocalDateTime start = toDbTime(date, zone);
+LocalDateTime end = toDbTime(date.plusDays(1), zone);
+// WHERE order_date >= start AND order_date < end
+```
+
+要先给**日期**加一天再换算，不要写成 `start.plusDays(1)`。夏令时切换那天可能是 23 或 25 小时，直接加一天会差一小时。
+
+---
+
+### 五、`ZoneId.of(this.timezone)`（问题 3）
+
+作用是把数据库里读出的时区名（字符串）转成能参与时间换算的 `ZoneId` 对象：
+
+```java
+// Outlet.java
+public ZoneId zoneId() {
+  if (this.timezone == null || this.timezone.isBlank()) {
+    return DEFAULT_ZONE;
+  }
+  try {
+    return ZoneId.of(this.timezone);
+  } catch (DateTimeException e) {
+    return DEFAULT_ZONE;
+  }
+}
+```
+
+| `timezone` 的值 | `ZoneId.of` 的结果 | 由谁处理 |
+|---|---|---|
+| `"Pacific/Auckland"` | 正常返回 | 直接使用 |
+| `null` | `NullPointerException` | `if` 提前拦住 |
+| `""` 或空格 | `DateTimeException` | `if` 提前拦住 |
+| `"abc"`、`"Sydney"` | `DateTimeException` | `catch` 兜住 |
+
+`catch (DateTimeException e)` 接不住 `NullPointerException`，所以 `null` 判断不能省。
+
+时区在日报里的流向：
+
+```
+outlet.timezone (String)
+  → outlet.zoneId() (ZoneId)
+  → buildDailyReport(..., zone)
+  → findDayOrders(..., zone)
+  → toDbTime(date, zone)
+```
+
+**可以改进**：时区配错时会静默改用悉尼时区，日报按错误的日期边界统计却没有报错。建议在 `catch` 里记一条 `warn` 日志，带上门店 ID 和错误的时区值。
+
+---
+
+### 六、`.of` 与静态工厂方法（问题 4）
+
+`.of` 不是特殊语法，只是一个名字叫 `of` 的**普通静态方法**，调用方式和 `Math.max(1, 2)` 一样。专门用来创建对象的静态方法叫**静态工厂方法**。
+
+```java
+ZoneId.of("Australia/Sydney")
+LocalDate.of(2026, 1, 15)
+List.of("a", "b")                 // 不可变列表
+```
+
+#### 6.1 为什么不用 `new`
+
+`ZoneId` 是抽象类，`LocalDate` 的构造方法是 `private`，都不能直接 `new`。这样设计的好处：
+
+- 可以先校验参数，不合法就抛异常
+- 可以返回缓存的对象，不必每次新建
+- 可以返回子类对象，调用者不用关心具体是哪个类
+
+#### 6.2 自己写一个
+
+```java
+public record Money(BigDecimal amount, String currency) {
+  public static Money of(String amount, String currency) {
+    return new Money(new BigDecimal(amount), currency);
+  }
+}
+
+Money m = Money.of("99.90", "AUD");
+```
+
+#### 6.3 常见命名习惯
+
+| 方法名 | 习惯含义 | 例子 |
+|---|---|---|
+| `of` | 用给定的值组成对象 | `LocalDate.of(2026, 1, 15)` |
+| `from` | 从另一种类型转换 | `LocalDate.from(zonedDateTime)` |
+| `parse` | 解析字符串 | `LocalDate.parse("2026-01-15")` |
+| `valueOf` | 转成对应类型的值 | `BigDecimal.valueOf(100)` |
+| `now` | 取当前时间 | `LocalDate.now(zone)` |
+
+---
+
+### 七、易错点汇总
+
+1. 已经是 `LocalDate` 的变量不需要再包 `LocalDate.of(...)`
+2. 需要 `ZoneId` 的地方不能直接传字符串，要用 `ZoneId.of(...)`
+3. 时区字符串里不要多写转义引号
+4. `atStartOfDay()` 返回 `LocalDateTime`，`atStartOfDay(zone)` 返回 `ZonedDateTime`
+5. 换算时区用 `withZoneSameInstant`，不要用 `withZoneSameLocal`
+6. 一天的结束时间用 `date.plusDays(1)` 再换算，不要用 `start.plusDays(1)`
+7. 取“今天”要用 `LocalDate.now(outlet.zoneId())`，不带参数时用的是服务器时区

@@ -36,6 +36,6 @@ public class DailyReportController {
       .orElseThrow(() -> new NotFoundException("OUTLET_NOT_FOUND", "门店 " + outletId + " 不存在"));
 
     LocalDate searchDate = date != null ? date : LocalDate.now(outlet.zoneId());
-    return dailyReportService.buildDailyReport(outletId, searchDate);
+    return dailyReportService.buildDailyReport(outletId, searchDate, outlet.zoneId());
   }
 }

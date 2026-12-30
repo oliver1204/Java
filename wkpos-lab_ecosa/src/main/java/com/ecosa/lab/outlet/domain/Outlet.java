@@ -33,6 +33,16 @@ public record Outlet(
     String phone,
     String timezone
 ) {
+  /**
+   * .of 不是特殊语法，它就是一个普通的静态方法，可以读作「由……构成的」
+   * 这种专门用来创建对象的静态方法叫静态工厂方法。
+   * LocalDate.of(2026, 1, 15) 用给定的值组成对象
+   * LocalDate.from(zonedDateTime) 从另一种类型转换
+   * LocalDate.parse("2026-01-15")  解析字符串
+   * BigDecimal.valueOf(100) 转成对应类型的值
+   * LocalDate.now(zone) 取当前时间
+   */
+  // 由"Australia/Sydney"这个名字得到的时区
   private static final ZoneId DEFAULT_ZONE = ZoneId.of("Australia/Sydney");
 
   public ZoneId zoneId() {

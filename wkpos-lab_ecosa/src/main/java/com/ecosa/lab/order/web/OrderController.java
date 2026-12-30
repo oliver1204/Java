@@ -6,6 +6,7 @@ import com.ecosa.lab.order.domain.OrderDetail;
 import com.ecosa.lab.order.domain.OrderState;
 import com.ecosa.lab.order.domain.PosOrder;
 import com.ecosa.lab.order.service.OrderService;
+import com.ecosa.lab.outlet.domain.Outlet;
 import com.ecosa.lab.outlet.service.OutletService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -52,8 +53,8 @@ public class OrderController {
         int searchPage = Math.min(Math.max(page, 1), MAX_PAGE);
         int searchSize = Math.min(Math.max(size, 1), MAX_SIZE);
 
-        List<PosOrder> orders = orderService.listOrders(outletId, start, end, searchPage, searchSize, state, reference);
-        int countOrders = orderService.countOrders(outletId, start, end, state, reference);
+        List<PosOrder> orders = orderService.listOrders(outletId, start, end, searchPage, searchSize, state, reference, outlet.zoneId());
+        int countOrders = orderService.countOrders(outletId, start, end, state, reference, outlet.zoneId());
 
         return ResponseEntity.ok(new PageResult<>(orders, countOrders, searchPage, searchSize));
       })
@@ -66,11 +67,11 @@ public class OrderController {
     @PathVariable int orderId
   ) {
     // 第 1 步：门店存在吗？不存在 → OUTLET_NOT_FOUND
-    outletService.findOutlet(outletId)
+    Outlet outlet = outletService.findOutlet(outletId)
       .orElseThrow(() -> new NotFoundException("OUTLET_NOT_FOUND", "门店 " + outletId + " 不存在"));
 
     // 第 2 步：门店存在，再查订单。查不到 → ORDER_NOT_FOUND
-    return orderService.findOrderDetail(outletId, orderId)
+    return orderService.findOrderDetail(outletId, orderId, outlet.zoneId())
       .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "门店 " + outletId + " 下没有订单 " + orderId));
   }
 }

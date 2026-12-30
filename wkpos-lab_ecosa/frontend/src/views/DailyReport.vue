@@ -38,24 +38,46 @@
           </el-card>
         </div>
 
-        <h2>按订单状态</h2>
-        <el-table :data="report.byState" stripe empty-text="当天没有订单" class="table">
-          <el-table-column label="状态" min-width="200">
-            <template #default="{ row }">
-              <el-tag :type="ORDER_STATE_TAG[row.state as OrderState]">{{ row.stateName || row.state }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="orderCount" label="订单数" width="120" align="right" />
-          <el-table-column label="实付合计" width="160" align="right">
+        <h2>按支付方式</h2>
+        <el-table :data="paymentRows" stripe empty-text="当天没有收款" class="table">
+          <el-table-column prop="payment" label="支付方式" min-width="200" />
+          <el-table-column label="金额" width="160" align="right">
             <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
           </el-table-column>
         </el-table>
 
-        <h2>热销商品</h2>
-        <el-table :data="report.topProducts" stripe empty-text="当天没有卖出商品" class="table">
-          <el-table-column type="index" label="#" width="60" />
-          <el-table-column prop="productName" label="商品" min-width="320" />
-          <el-table-column prop="quantity" label="数量" width="120" align="right" />
+        <h2>按小时</h2>
+        <HourChart v-if="chartRows.length" :rows="chartRows" />
+        <el-table :data="hourRows" row-key="hour" empty-text="当天没有销售" class="table">
+          <el-table-column v-if="report.orders" type="expand">
+            <template #default="{ row }">
+              <div class="hour-orders">
+                <el-table :data="row.orders" size="small" class="table clickable" @row-click="openOrder">
+                  <el-table-column label="下单时间" width="100">
+                    <template #default="{ row: order }">{{ formatTime(order.orderDate) }}</template>
+                  </el-table-column>
+                  <el-table-column prop="reference" label="订单号" min-width="130" />
+                  <el-table-column prop="payment" label="支付方式" min-width="120" />
+                  <el-table-column label="状态" min-width="150">
+                    <template #default="{ row: order }">
+                      <el-tag size="small" :type="ORDER_STATE_TAG[order.state as OrderState]">
+                        {{ order.stateName || order.state }}
+                      </el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="实付金额" width="120" align="right">
+                    <template #default="{ row: order }">{{ formatMoney(order.totalPaid) }}</template>
+                  </el-table-column>
+                </el-table>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="时段" min-width="160">
+            <template #default="{ row }">{{ formatHour(row.hour) }}</template>
+          </el-table-column>
+          <el-table-column v-if="report.orders" label="订单数" width="120" align="right">
+            <template #default="{ row }">{{ row.orders.length }}</template>
+          </el-table-column>
           <el-table-column label="金额" width="160" align="right">
             <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
           </el-table-column>
@@ -71,7 +93,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { describeError } from '../api/error'
 import { getOutlet, type Outlet } from '../api/outlet'
 import { ORDER_STATE_TAG, type OrderState } from '../api/order'
-import { getDailyReport, type DailyReport } from '../api/report'
+import { getDailyReport, type DailyReport, type DayOrder } from '../api/report'
+import HourChart from '../components/HourChart.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -93,12 +116,41 @@ const kpis = computed(() => {
   if (!r) return []
   return [
     { label: '订单数', value: r.orderCount, precision: 0 },
-    { label: '销售额', value: r.salesAmount, precision: 2 },
-    { label: '净销售额', value: r.netAmount, precision: 2, note: '销售额 − 退款额' },
-    { label: '退款', value: r.refundAmount, precision: 2, note: `${r.refundCount} 单` },
-    { label: '客单价', value: r.averageOrderValue ?? 0, precision: 2, note: r.averageOrderValue == null ? '当天没有订单' : '' },
-    { label: '优惠总额', value: r.discountAmount, precision: 2, note: '已体现在实付里，仅供参考' },
+    { label: '销售额', value: r.salesTotal, precision: 2, note: '含退款单' },
+    { label: '净销售额', value: r.netSales, precision: 2, note: '销售额 − 退款额' },
+    { label: '退款', value: r.refundTotal, precision: 2 },
+    { label: '客单价', value: r.avgOrderValue, precision: 2, note: r.orderCount === 0 ? '当天没有订单' : '' },
   ]
+})
+
+const paymentRows = computed(() => {
+  const map = report.value?.byPayment ?? {}
+  return Object.entries(map).map(([payment, amount]) => ({ payment, amount }))
+})
+
+const hourRows = computed(() => {
+  const map = report.value?.byHour ?? {}
+  const orders = report.value?.orders ?? []
+  return Object.entries(map)
+    .map(([key, amount]) => {
+      const hour = Number(key)
+      return { hour, amount, orders: orders.filter((o) => hourOf(o.orderDate) === hour) }
+    })
+    .sort((a, b) => a.hour - b.hour)
+})
+
+// 后端只返回有销售的小时，图表要把中间空着的小时补成 0，横轴才连续
+const chartRows = computed(() => {
+  const rows = hourRows.value
+  if (rows.length === 0) return []
+  const first = rows[0].hour
+  const last = rows[rows.length - 1].hour
+  const result: { hour: number; amount: number }[] = []
+  for (let h = first; h <= last; h++) {
+    const row = rows.find((r) => r.hour === h)
+    result.push({ hour: h, amount: row?.amount ?? 0 })
+  }
+  return result
 })
 
 async function load() {
@@ -136,12 +188,29 @@ function query() {
   router.replace({ query: { ...route.query, date: date.value || undefined } })
 }
 
+function openOrder(order: DayOrder) {
+  router.push({ name: 'order-detail', params: { id: outletId.value, orderId: order.id } })
+}
+
 function isFuture(d: Date) {
   return d.getTime() > Date.now()
 }
 
 function formatMoney(value: number | null) {
   return value == null ? '—' : value.toFixed(2)
+}
+
+// orderDate 是不带时区的门店时间，直接截字符串；用 new Date() 会按浏览器时区解析
+function hourOf(orderDate: string) {
+  return Number(orderDate.slice(11, 13))
+}
+
+function formatTime(orderDate: string) {
+  return orderDate.slice(11, 16)
+}
+
+function formatHour(hour: number) {
+  return `${String(hour).padStart(2, '0')}:00`
 }
 
 watch(outletId, loadOutlet, { immediate: true })
@@ -229,5 +298,13 @@ h2 {
 
 .table {
   width: 100%;
+}
+
+.hour-orders {
+  padding: 0 16px 0 48px;
+}
+
+.clickable :deep(.el-table__row) {
+  cursor: pointer;
 }
 </style>
